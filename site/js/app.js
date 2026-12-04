@@ -1018,6 +1018,9 @@
   const LOG_IX = { min: 4, pts: 5, reb: 6, ast: 7, fg3m: 8, stl: 9, blk: 10, tov: 11 };
   const CARD_STATS = ["pts", "reb", "ast", "fg3m", "pra", "pr", "pa", "ra", "stl", "blk", "stocks", "tov", "min"];
   const COMBO = { pra: ["pts", "reb", "ast"], pr: ["pts", "reb"], pa: ["pts", "ast"], ra: ["reb", "ast"], stocks: ["stl", "blk"] };
+  // how many of points, rebounds, assists, steals, blocks reached 10 in a game-log row
+  const tens = (r) => ["pts", "reb", "ast", "stl", "blk"].filter((c) => r[LOG_IX[c]] >= 10).length;
+  const nines = (r) => ["pts", "reb", "ast", "stl", "blk"].filter((c) => r[LOG_IX[c]] >= 8 && r[LOG_IX[c]] < 10).length;
   const logVal = (row, k) => (COMBO[k] ? COMBO[k].reduce((a, c) => a + row[LOG_IX[c]], 0) : row[LOG_IX[k]]);
   function loadLogs() {
     if (!logsP) logsP = fetch("data/logs.json").then((r) => r.json()).then((j) => (logs = j)).catch(() => (logs = {}));
@@ -1073,6 +1076,17 @@
       ["Last 10", f1(avg(L10)), `over ${line}: ${hit(L10)}${L10.length < 10 ? ` (only ${L10.length} games)` : ""}`],
     ];
     if (opp) cards.push([`vs ${opp}`, f1(avg(vsOpp)), vsOpp.length ? `${vsOpp.length} game${vsOpp.length > 1 ? "s" : ""} · over ${line}: ${hit(vsOpp)}` : "no games in the data"]);
+    // double-doubles and triple-doubles: his record, close calls, and the model's chance tonight
+    const ddN = (rs) => rs.filter((r) => tens(r) >= 2).length, tdN = (rs) => rs.filter((r) => tens(r) >= 3).length;
+    const close = cur_.filter((r) => tens(r) === 1 && nines(r) >= 1).length, closeTd = cur_.filter((r) => tens(r) === 2 && nines(r) >= 1).length;
+    const pDD = sim && sim.d.dd ? meanOf(sim.d.dd) : null, pTD = sim && sim.d.td ? meanOf(sim.d.td) : null;
+    const seasonName = selY === "all" ? "all seasons" : +selY === model.season ? "this season" : seasonLbl(+selY);
+    const frac = (n, d) => (d ? `${n} of ${d} <span class="dim">(${Math.round((n / d) * 100)}%)</span>` : "–");
+    const ddBox = (cur_.length || pDD != null) ? `<div class="ddbox"><h4>Double-doubles &amp; triple-doubles</h4><div class="ddgrid">
+        <div><div class="k">Double-doubles</div><div class="v">${frac(ddN(cur_), cur_.length)}</div><div class="s">${seasonName} · last 10: ${ddN(L10)} of ${L10.length}${close ? ` · ${close} near-miss${close > 1 ? "es" : ""} (one stat at 8–9)` : ""}</div></div>
+        <div><div class="k">Triple-doubles</div><div class="v">${frac(tdN(cur_), cur_.length)}</div><div class="s">${seasonName} · last 10: ${tdN(L10)}${closeTd ? ` · ${closeTd} near-miss${closeTd > 1 ? "es" : ""}` : ""}</div></div>
+        <div><div class="k">Model tonight</div><div class="v">${pDD != null ? `DD ${pct(pDD)}` : "–"}</div><div class="s">${pDD != null ? `fair ${american(Math.min(0.999, Math.max(0.001, pDD)))} · triple-double ${pTD >= 0.001 ? pct(pTD) + " (fair " + american(Math.min(0.999, pTD)) + ")" : "under 0.1%"}` : "run this game to see tonight's chance"}</div></div>
+      </div>${card.key && pDD != null ? `<div class="ddbtns"><button class="add" id="pcDD">Add double-double: Yes</button><button class="add" id="pcDDn">No</button>${pTD >= 0.005 ? ` <button class="add" id="pcTD">Add triple-double: Yes</button>` : ""}</div>` : ""}</div>` : "";
     const statOpts = CARD_STATS.map((x) => `<option value="${x}" ${x === k ? "selected" : ""}>${STAT_LBL[x]}</option>`).join("");
     const st = mp && mp.status ? ` · <span class="st">${mp.status}</span>` : "";
     const slipBtn = card.key ? `<button class="add" id="pcO">Add over to parlay</button><button class="add" id="pcU">Add under</button>` : "";
@@ -1098,13 +1112,13 @@
     shown.sort((a, b) => (a[0] < b[0] ? -1 : 1));
     const logRows = shown.slice().reverse().map((r) => {
       let pre = "";
-      if (r[3] !== lastYr) { pre = `<tr class="sep"><td colspan="14">${r[3] - 1}-${String(r[3]).slice(2)} season</td></tr>`; lastYr = r[3]; }
+      if (r[3] !== lastYr) { pre = `<tr class="sep"><td colspan="16">${r[3] - 1}-${String(r[3]).slice(2)} season</td></tr>`; lastYr = r[3]; }
       const ha = r[2] ? "vs" : "@";
       if (r[19]) return pre + `<tr class="dnp"><td>${r[0].slice(5).replace("-", "/")}</td><td>${ha} ${r[1]}</td><td colspan="12" style="text-align:left">DNP — ${r[19]}</td></tr>`;
       const v = logVal(r, k), cls = v > line ? "ov" : v < line ? "un" : "";
       return pre + `<tr class="${r[3] === model.season ? "" : "prev"}"><td>${r[0].slice(5).replace("-", "/")}</td><td>${ha} ${r[1]}</td>` +
         cols.map((c) => `<td class="${hlCols.includes(c) ? "hl " + cls : ""}">${r[LOG_IX[c]]}</td>`).join("") +
-        `<td>${r[12]}-${r[13]}</td><td>${r[8]}-${r[14]}</td><td>${r[15]}-${r[16]}</td><td>${r[17] > 0 ? "+" : ""}${r[17]}</td>${COMBO[k] ? `<td class="hl ${cls}">${v}</td>` : ""}</tr>`;
+        `<td>${r[12]}-${r[13]}</td><td>${r[8]}-${r[14]}</td><td>${r[15]}-${r[16]}</td><td>${r[17] > 0 ? "+" : ""}${r[17]}</td>${COMBO[k] ? `<td class="hl ${cls}">${v}</td>` : ""}<td>${tens(r) >= 3 ? `<span class="ddtag td">TD</span>` : tens(r) === 2 ? `<span class="ddtag">DD</span>` : ""}</td></tr>`;
     }).join("");
     let take = "";
     const ctx = card.key ? gameCtx(card.key) : null;
@@ -1120,13 +1134,14 @@
       <div class="ctl"><label>Season <select id="pcSeason">${seasonOpts}</select></label><label>Stat <select id="pcStat">${statOpts}</select></label><label>Line <input id="pcLine" type="number" step="0.5" value="${line}"></label>${slipBtn}
         <span class="dim">Green = over the line, red = under. The line is shared with the props tables.</span></div>
       <div class="cards">${cards.map(([a, b2, c]) => `<div class="card"><div class="k">${a}</div><div class="v">${b2}</div><div class="s">${c}</div></div>`).join("")}</div>
+      ${ddBox}
       <div class="charts2"><div><h4>Last ${bars.length} games${selY === "all" ? "" : ` (${+selY === model.season ? "this season" : seasonLbl(+selY)})`} · ${STAT_LBL[k]}</h4><svg viewBox="0 0 ${W} ${H}">${svg}</svg></div>
         <div><h4>Model distribution tonight</h4>${sim ? `<svg id="pcHist" viewBox="0 0 600 200"></svg>` : `<p class="dim">Not simulated yet. Open the game on Projections or run the Slate.</p>`}</div></div>
       ${sim ? `<h4 class="lad adv">Alt-line ladder · ${STAT_LBL[k]} <span class="dim" style="text-transform:none;letter-spacing:0">· type a book's price on any rung for its EV; O / U adds that rung to the parlay</span></h4><div class="scrollx adv"><table class="props ladder" id="pcLadder"></table></div>` : ""}
       ${matchupLine(P, opp, k)}
       ${vsTeamHtml(id, k, line, rows, team, opp)}
       ${wowyHtml(id, P, k, line, rows)}
-      <div class="scrollx"><table class="log"><tr><th>Date</th><th>Opp</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>3PM</th><th>STL</th><th>BLK</th><th>TO</th><th>FG</th><th>3PT</th><th>FT</th><th>+/-</th>${COMBO[k] ? `<th>${k.toUpperCase()}</th>` : ""}</tr>${logRows || `<tr><td colspan="14" class="dim">No games in the data.</td></tr>`}</table></div>`;
+      <div class="scrollx"><table class="log"><tr><th>Date</th><th>Opp</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>3PM</th><th>STL</th><th>BLK</th><th>TO</th><th>FG</th><th>3PT</th><th>FT</th><th>+/-</th>${COMBO[k] ? `<th>${k.toUpperCase()}</th>` : ""}<th title="double-double / triple-double">DD</th></tr>${logRows || `<tr><td colspan="14" class="dim">No games in the data.</td></tr>`}</table></div>`;
     if (sim) {
       const d = sim.d[k], mean = meanOf(d), sd = Math.sqrt(meanOf(Array.from(d, (x) => (x - mean) ** 2)));
       const lo = Math.max(0, Math.floor(mean - 3 * sd)), hi = Math.ceil(mean + 3 * sd) + 1;
@@ -1138,6 +1153,10 @@
         legO: { type: "prop", id, stat: k, side: "o", line: l }, legU: { type: "prop", id, stat: k, side: "u", line: l } }));
       ladderTable($("pcLadder"), `${id}|${k}`, ck, rows, "Over", "Under");
     }
+    const ddLeg = (stat, side) => () => addLeg(card.key, { type: "prop", id, stat, side, line: 0.5 });
+    if ($("pcDD")) $("pcDD").onclick = ddLeg("dd", "o");
+    if ($("pcDDn")) $("pcDDn").onclick = ddLeg("dd", "u");
+    if ($("pcTD")) $("pcTD").onclick = ddLeg("td", "o");
     $("pcClose").onclick = closeCard;
     $("pcFav").onclick = () => { toggleFav(id); renderCard(); };
     if ($("pcVs")) $("pcVs").onchange = () => { card.vs = $("pcVs").value; renderCard(); };
@@ -1674,6 +1693,18 @@
     $("todayPlays").innerHTML = `<h3 class="sec">Model's favorite plays <span class="dim">· strongest leans of the night, best stat per player, vs. his season average or your line</span></h3>` +
       (plays.length ? `<div class="plays">${plays.map((pl) => playCard(pl)).join("")}</div>` : `<p class="dim">${slate.games.length < all.length ? "Still simulating…" : "No strong leans tonight — the model sees most players right around their averages."}</p>`);
     // game cards
+    // double-double watch: tonight's most likely double-doubles (and any real triple-double chances)
+    const ddw = [];
+    for (const x of slate.games) {
+      if (x.g.home_score != null) continue;
+      for (const p of Object.values(x.res.players)) if (p.d.dd) ddw.push({ p, x, dd: meanOf(p.d.dd), td: p.d.td ? meanOf(p.d.td) : 0 });
+    }
+    ddw.sort((a, b) => b.dd - a.dd);
+    const ddTop = ddw.filter((r) => r.dd >= 0.3).slice(0, 8), tdTop = ddw.filter((r) => r.td >= 0.05).sort((a, b) => b.td - a.td).slice(0, 3);
+    $("todayDD").innerHTML = ddTop.length ? `<h3 class="sec">Double-double watch <span class="dim">· most likely tonight</span></h3><div class="ddwatch">` +
+      ddTop.map((r) => { const k_ = `${r.x.g.away}@${r.x.g.home}`; return `<div class="ddw"><span class="pl" data-pid="${r.p.id}" data-key="${k_}">${r.p.name}</span> <span class="dim">${r.p.team}</span><b>${pct(r.dd)}</b><span class="dim">fair ${american(Math.min(0.999, r.dd))}</span><button class="add" data-ddid="${r.p.id}" data-ddkey="${k_}">+ Parlay</button></div>`; }).join("") +
+      `</div>${tdTop.length ? `<p class="dim">Triple-double chances: ${tdTop.map((r) => `<span class="pl" data-pid="${r.p.id}" data-key="${r.x.g.away}@${r.x.g.home}">${r.p.name}</span> ${pct(r.td)}`).join(" · ")}</p>` : ""}` : "";
+    $("todayDD").querySelectorAll("button[data-ddid]").forEach((b) => (b.onclick = () => addLeg(b.dataset.ddkey, { type: "prop", id: b.dataset.ddid, stat: "dd", side: "o", line: 0.5 })));
     $("todayGames").innerHTML = all.map((g) => {
       const x = slate.games.find((y) => y.g.id === g.id), A = g.away, H = g.home, TA = model.teams[A], TH = model.teams[H];
       const when = g.home_score != null ? `Final: ${A} ${g.away_score} – ${H} ${g.home_score}` : tipTime(g.start);
