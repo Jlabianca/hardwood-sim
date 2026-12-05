@@ -347,3 +347,7 @@ body[data-tab="bets"] .picker, body[data-tab="season"] .picker { display: none; 
 .ddw { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 13px; }
 .ddw b { margin-left: auto; font-family: var(--mono); }
 .ddw .add { padding: 2px 8px; }
+
+/* AI Council hand-off button */
+.council-btn { border-color: #b48b35 !important; color: #d6b25e !important; }
+.council-btn:hover { background: rgba(214, 178, 94, 0.12) !important; }

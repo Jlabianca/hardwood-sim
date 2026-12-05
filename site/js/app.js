@@ -1735,9 +1735,13 @@
         <ul><li><b>${A}</b>: ${keyLines(A)}</li><li><b>${H}</b>: ${keyLines(H)}</li></ul>
         ${lastMeetingLine(A, H)}
         ${oA.length || oH.length ? `<div class="out">Out: ${[oA.length ? `${oA.join(", ")} (${A})` : "", oH.length ? `${oH.join(", ")} (${H})` : ""].filter(Boolean).join(" · ")}</div>` : ""}
-        <div class="acts"><button data-open="${i}">Props &amp; details</button><button data-watch="${g.id}">Watch it</button></div></div>`;
+        <div class="acts"><button data-open="${i}">Props &amp; details</button><button data-watch="${g.id}">Watch it</button>${g.home_score == null ? `<button class="council-btn" data-council="${i}" title="Ask several AIs about this game, with the model's numbers attached">🏛 Ask the Council</button>` : ""}</div></div>`;
     }).join("") || `<p class="dim">No games on this date.</p>`;
     $("todayGames").querySelectorAll("button[data-open]").forEach((b) => (b.onclick = () => openFromSlate(+b.dataset.open)));
+    $("todayGames").querySelectorAll("button[data-council]").forEach((b) => (b.onclick = () => {
+      const x = slate.games[+b.dataset.council]; if (!x) return;
+      askCouncil(`Should I bet ${x.g.away} @ ${x.g.home} tonight? Give your pick for the winner, the spread and the total, and the best player prop in this game. Compare your view with my simulator's numbers.`, gameContext(x));
+    }));
     $("todayGames").querySelectorAll("button[data-watch]").forEach((b) => (b.onclick = () => {
       selectGame(model.schedule.find((g) => g.id === b.dataset.watch));
       document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === "watch"));
@@ -1747,6 +1751,67 @@
     }));
     document.querySelectorAll("#todayPlays button.add").forEach((b) => (b.onclick = () => addLeg(b.dataset.tk, { type: "prop", id: b.dataset.tid, stat: b.dataset.ts, side: b.dataset.tside, line: +b.dataset.tl })));
     $("todayInfo").textContent = `${all.length} game${all.length === 1 ? "" : "s"}` + (slate.games.length < all.length ? ` · simulating ${slate.games.length + 1} of ${all.length}…` : ` · ${slate.n.toLocaleString()} simulations each`);
+  }
+
+  // ---------------- AI Council hand-off ----------------
+  // Opens Joe's AI Council (jlabianca.github.io/ai-council) with this model's numbers attached.
+  // The data rides in the URL hash, so nothing is sent anywhere until a search is run there.
+  const COUNCIL_URL = "https://jlabianca.github.io/ai-council/";
+  const plain = (h) => { const d = document.createElement("div"); d.innerHTML = String(h || ""); return d.textContent.replace(/\s+/g, " ").trim(); };
+  const MODEL_NOTE = "About this model: in backtests it picked about 72% of winners and its margins correlate 0.88 with closing spreads; its prop percentages are calibrated against season-average lines. It does not beat the closing line, so treat gaps vs. the market as reasons to check news, not as bets on their own.";
+  function askCouncil(question, context) {
+    const payload = { question, context: String(context).slice(0, 7500), source: "Hardwood Sim", ts: Date.now() };
+    window.open(COUNCIL_URL + "#handoff=" + encodeURIComponent(JSON.stringify(payload)), "_blank", "noopener");
+  }
+  function gameContext(x) {
+    const { g, res: r, opts } = x, n = r.n, A = g.away, H = g.home, L = [];
+    const pH = r.wins.home / n, pA = 1 - pH, ma = meanOf(r.away), mh = meanOf(r.home);
+    const margin = Array.from(r.home, (h, j) => h - r.away[j]), total = Array.from(r.home, (h, j) => h + r.away[j]);
+    L.push(`${A} @ ${H}, ${plain(fmtDay(g.date))}${g.start ? ", tip " + tipTime(g.start) + " ET" : ""}${g.neutral ? " (neutral site)" : ""}. ${n.toLocaleString()} simulations.`);
+    L.push(`Win chance: ${A} ${pct(pA)} (fair ${american(pA)}), ${H} ${pct(pH)} (fair ${american(pH)}).`);
+    L.push(`Projected score: ${A} ${ma.toFixed(1)}, ${H} ${mh.toFixed(1)} (total ${(ma + mh).toFixed(1)}). Fair spread: ${H} ${fmtLine(-quant([...margin].sort((a, b) => a - b), 0.5))}.`);
+    const gl = gameLines[g.id] || {}, sp = gl.spread != null ? gl.spread : g.home_spread, tl = gl.total != null ? gl.total : g.total;
+    if (sp != null) L.push(`Market spread ${H} ${fmtLine(sp)}: ${H} covers ${pct(margin.filter((m) => m + sp > 0).length / n)}, ${A} covers ${pct(margin.filter((m) => m + sp < 0).length / n)}.`);
+    if (tl != null) L.push(`Market total ${tl}: over ${pct(total.filter((t) => t > tl).length / n)}, under ${pct(total.filter((t) => t < tl).length / n)}.`);
+    const notes = [];
+    if (opts.rest.away === "b2b") notes.push(`${A} on the 2nd night of a back-to-back`);
+    if (opts.rest.home === "b2b") notes.push(`${H} on the 2nd night of a back-to-back`);
+    const blow = margin.filter((m) => Math.abs(m) >= 15).length / n;
+    if (blow >= 0.3) notes.push(`${pct(blow)} chance of a 15+ point blowout (starters could sit late)`);
+    if (notes.length) L.push("Notes: " + notes.join("; ") + ".");
+    for (const t of [A, H]) {
+      const ps = Object.values(r.players).filter((p) => p.team === t).sort((a, b) => meanOf(b.d.pts) - meanOf(a.d.pts)).slice(0, 4);
+      L.push(`${t} projections: ` + ps.map((p) => `${p.name} ${meanOf(p.d.pts).toFixed(1)} pts / ${meanOf(p.d.reb).toFixed(1)} reb / ${meanOf(p.d.ast).toFixed(1)} ast in ${meanOf(Array.from(p.d.min)).toFixed(0)} min`).join("; ") + ".");
+      const outs = model.teams[t].players.filter((p) => outFor([t]).has(p.id) && p.min >= 15).map((p) => p.name);
+      if (outs.length) L.push(`${t} out (treated as out in the sim): ${outs.join(", ")}.`);
+    }
+    const lm = plain(lastMeetingLine(A, H)); if (lm) L.push(lm + ".");
+    try {
+      const plays = todayPlays().filter((pl) => pl.x === x);
+      if (plays.length) L.push("Model's favorite plays in this game:\n" + plays.map((pl) => `- ${pl.p.name} ${pl.side === "o" ? "over" : "under"} ${pl.line} ${STAT_LBL[pl.k]}: ${pct(pl.pr)} (projection ${meanOf(pl.p.d[pl.k]).toFixed(1)}; line is ${pl.src === "book" ? "the sportsbook's" : pl.src === "avg" ? "his season average" : "mine"})`).join("\n"));
+    } catch (e) { /* plays need logs; skip if not ready */ }
+    L.push(MODEL_NOTE);
+    return L.join("\n");
+  }
+  function slipContext() {
+    const text = slipText(); if (!text) return null;
+    const L = ["My parlay slip:", text, "", "What my simulator says (same-game legs priced together from the same simulated games):"];
+    let P = 1, Pind = 1, priced = true;
+    for (const key of Object.keys(sgpByGame)) {
+      const legs = sgpByGame[key]; if (!legs.length) continue;
+      const r = resultFor(key);
+      if (!r) { priced = false; L.push(`- ${key.replace("@", " @ ")}: not simulated yet`); continue; }
+      const e = SGP.evaluate(legs, r);
+      P *= e.joint; Pind *= e.indep;
+      L.push(`- ${key.replace("@", " @ ")}: ` + legs.map((l, i) => `${plain(legText(l, key))} ${pct(e.legs[i].p)}`).join("; ") + (legs.length > 1 ? `; together ${pct(e.joint)}` : ""));
+    }
+    if (priced) {
+      L.push(`All legs hit: ${pct(P)} (fair ${american(P)}). If independent: ${pct(Pind)}; correlation ${(Pind > 0 ? P / Pind : 1).toFixed(2)}x.`);
+      const D = SGP.toDecimal($("slipBook").value);
+      if (D) L.push(`Book's odds I'd get: ${$("slipBook").value.trim()}; model EV ${((P * D - 1) * 100).toFixed(1)}%.`);
+    }
+    L.push("", MODEL_NOTE);
+    return L.join("\n");
   }
 
   // ---------------- slate ----------------
@@ -2062,6 +2127,11 @@
     $("btnSlipCopy").onclick = () => {
       const t = slipText(); if (!t) { toast("Your slip is empty"); return; }
       (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast("Slip copied: paste it to Playbook in Discord, or into any post"), () => { prompt("Copy your slip:", t); });
+    };
+    $("btnSlipCouncil").onclick = () => {
+      const c = slipContext(); if (!c) { toast("Your slip is empty"); return; }
+      const nL = Object.values(sgpByGame).reduce((a, l) => a + l.length, 0);
+      askCouncil(`Is this ${nL > 1 ? nL + "-leg parlay" : "bet"} worth playing tonight? Check each leg against today's news (injuries, starting lineups, minutes, line moves), say which legs to keep or cut, and compare with my simulator's numbers.`, c);
     };
     $("btnSlipPlaybook").onclick = () => {
       const t = slipText(); if (!t) { toast("Your slip is empty"); return; }
