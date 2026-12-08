@@ -1033,7 +1033,7 @@
     return null;
   }
   function openPlayer(id, stat, key) {
-    card = { id, stat: CARD_STATS.includes(stat) ? stat : "pts", key: key || null, vs: null, season: null };
+    card = { id, stat: CARD_STATS.includes(stat) ? stat : "pts", key: key || null, vs: null, season: null, view: (card && card.view) || "15" };
     $("pcard").classList.remove("hidden");
     $("pcardBox").innerHTML = `<p class="dim">Loading game logs…</p>`;
     loadLogs().then(renderCard);
@@ -1091,7 +1091,17 @@
     const st = mp && mp.status ? ` · <span class="st">${mp.status}</span>` : "";
     const slipBtn = card.key ? `<button class="add" id="pcO">Add over to parlay</button><button class="add" id="pcU">Add under</button>` : "";
     // bar chart of the last 15 games played
-    const bars = played.slice(-15);
+    // "Show" menu: last 15 / 10 / 5 games, or head to head (every season in the data) against tonight's opponent,
+    // or the team picked in the "vs. team" section when there's no game tonight
+    const h2hOpp = opp || card.vs || null;
+    const view = card.view === "h2h" && !h2hOpp ? "15" : card.view;
+    const h2hAll = h2hOpp ? rows.filter((r) => r[1] === h2hOpp).sort((a, b) => (a[0] < b[0] ? -1 : 1)) : [];
+    const nView = view === "h2h" ? 15 : +view;
+    const bars = view === "h2h" ? h2hAll.filter((r) => !r[19]).slice(-15) : played.slice(-nView);
+    const viewOpts = [["15", "Last 15 games"], ["10", "Last 10 games"], ["5", "Last 5 games"], ["h2h", h2hOpp ? `Head to head vs ${h2hOpp}` : "Head to head (no opponent)"]]
+      .map(([v, t]) => `<option value="${v}" ${v === view ? "selected" : ""} ${v === "h2h" && !h2hOpp ? "disabled" : ""}>${t}</option>`).join("");
+    const viewAvg = bars.length ? meanOf(bars.map((r) => logVal(r, k))) : null, viewOver = bars.filter((r) => logVal(r, k) > line).length;
+    const viewTitle = view === "h2h" ? `Head to head vs ${h2hOpp} · all seasons` : `Last ${bars.length} games${selY === "all" ? "" : ` (${+selY === model.season ? "this season" : seasonLbl(+selY)})`}`;
     const W = 600, H = 200, padL = 38, padB = 30, padT = 16, maxV = Math.max(line * 1.25, ...bars.map((r) => logVal(r, k)), 1);
     const bw = (W - padL - 8) / Math.max(bars.length, 1);
     const Y = (v) => H - padB - (v / maxV) * (H - padB - padT);
@@ -1108,8 +1118,9 @@
     const cols = ["min", "pts", "reb", "ast", "fg3m", "stl", "blk", "tov"];
     const hlCols = COMBO[k] || [k];
     let lastYr = null;
-    const shown = rows.filter(inSel);
+    let shown = view === "h2h" ? h2hAll.slice() : rows.filter(inSel);
     shown.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    if (view !== "h2h" && bars.length) { const from = bars[0][0]; shown = shown.filter((r) => r[0] >= from); } // same games as the chart (plus any DNPs in between)
     const logRows = shown.slice().reverse().map((r) => {
       let pre = "";
       if (r[3] !== lastYr) { pre = `<tr class="sep"><td colspan="16">${r[3] - 1}-${String(r[3]).slice(2)} season</td></tr>`; lastYr = r[3]; }
@@ -1131,11 +1142,11 @@
       <h2>${P.name} <span class="pos">${P.pos}</span> <button class="fav ${favs.has(id) ? "on" : ""}" id="pcFav" title="Pin this player on the Today page">${favs.has(id) ? "★ Favorite" : "☆ Favorite"}</button></h2>
       <div class="meta"><span class="teamtag" style="background:${col(team)}"></span>${model.teams[team].name}${opp ? ` · tonight ${team === gh ? "vs" : "@"} ${opp}` : ""}${mp ? ` · proj ${mp.min.toFixed(1)} min · DEF ${(mp.d || 0) > 0 ? "+" : ""}${(mp.d || 0).toFixed(1)}` : ""}${st}</div>
       ${take}
-      <div class="ctl"><label>Season <select id="pcSeason">${seasonOpts}</select></label><label>Stat <select id="pcStat">${statOpts}</select></label><label>Line <input id="pcLine" type="number" step="0.5" value="${line}"></label>${slipBtn}
+      <div class="ctl"><label>Season <select id="pcSeason">${seasonOpts}</select></label><label>Stat <select id="pcStat">${statOpts}</select></label><label>Line <input id="pcLine" type="number" step="0.5" value="${line}"></label><label>Show <select id="pcView">${viewOpts}</select></label>${slipBtn}
         <span class="dim">Green = over the line, red = under. The line is shared with the props tables.</span></div>
       <div class="cards">${cards.map(([a, b2, c]) => `<div class="card"><div class="k">${a}</div><div class="v">${b2}</div><div class="s">${c}</div></div>`).join("")}</div>
       ${ddBox}
-      <div class="charts2"><div><h4>Last ${bars.length} games${selY === "all" ? "" : ` (${+selY === model.season ? "this season" : seasonLbl(+selY)})`} · ${STAT_LBL[k]}</h4><svg viewBox="0 0 ${W} ${H}">${svg}</svg></div>
+      <div class="charts2"><div><h4>${viewTitle} · ${STAT_LBL[k]}</h4>${bars.length ? `<svg viewBox="0 0 ${W} ${H}">${svg}</svg><div class="viewsum">avg <b>${viewAvg.toFixed(1)}</b> · over ${line} in <b>${viewOver} of ${bars.length}</b></div>` : `<p class="dim">${view === "h2h" ? `No games against ${h2hOpp} in the data.` : "No games yet."}</p>`}</div>
         <div><h4>Model distribution tonight</h4>${sim ? `<svg id="pcHist" viewBox="0 0 600 200"></svg>` : `<p class="dim">Not simulated yet. Open the game on Projections or run the Slate.</p>`}</div></div>
       ${sim ? `<h4 class="lad adv">Alt-line ladder · ${STAT_LBL[k]} <span class="dim" style="text-transform:none;letter-spacing:0">· type a book's price on any rung for its EV; O / U adds that rung to the parlay</span></h4><div class="scrollx adv"><table class="props ladder" id="pcLadder"></table></div>` : ""}
       ${matchupLine(P, opp, k)}
@@ -1162,6 +1173,7 @@
     if ($("pcVs")) $("pcVs").onchange = () => { card.vs = $("pcVs").value; renderCard(); };
     $("pcStat").onchange = () => { card.stat = $("pcStat").value; renderCard(); };
     $("pcSeason").onchange = () => { card.season = $("pcSeason").value; renderCard(); };
+    $("pcView").onchange = () => { card.view = $("pcView").value; renderCard(); };
     $("pcLine").onchange = () => {
       if ($("pcLine").value === "") delete lines[key]; else lines[key] = +$("pcLine").value;
       renderCard();
