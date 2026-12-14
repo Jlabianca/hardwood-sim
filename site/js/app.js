@@ -81,6 +81,7 @@
     initControls();
     initBets();
     initDock();
+    setTimeout(() => loadEspnProps($("dateSel").value), 0); // DraftKings prop lines for the chosen date
     if (basis !== "season" && basis !== "blend") basis = model.default_basis || "season";
     $("basisSel").value = basis;
     $("basisSel").onchange = () => {
@@ -135,7 +136,7 @@
     const dates = [...new Set(model.schedule.map((g) => g.date))];
     const def = defaultDate(), t = todayET();
     $("dateSel").innerHTML = dates.map((d) => `<option value="${d}" ${d === def ? "selected" : ""}>${fmtDay(d)}${d === t ? " (today)" : ""}</option>`).join("");
-    $("dateSel").onchange = () => { renderGames(); slateStale = true; if (activeTab() === "slate" || activeTab() === "today") runSlate(); if (activeTab() === "dvp") renderDvp(); if (activeTab() === "edges") renderEdges(); };
+    $("dateSel").onchange = () => { loadEspnProps($("dateSel").value); renderGames(); slateStale = true; if (activeTab() === "slate" || activeTab() === "today") runSlate(); if (activeTab() === "dvp") renderDvp(); if (activeTab() === "edges") renderEdges(); };
     const teams = Object.keys(model.teams).sort();
     const opts = teams.map((t) => `<option>${t}</option>`).join("");
     $("awaySel").innerHTML = opts; $("homeSel").innerHTML = opts;
@@ -1062,7 +1063,7 @@
     // same line as the Today page: yours, else the sportsbook's, else his season average; the model's own number only as a last resort
     const lf_ = lineFor(id, k, $("dateSel").value);
     const line = lf_ ? lf_.line : simMean != null ? Math.floor(simMean) + 0.5 : recentForLine.length ? Math.floor(meanOf(recentForLine)) + 0.5 : 0.5;
-    const lineSrc = !lf_ ? "" : lf_.src === "book" ? " (sportsbook line)" : lf_.src === "avg" ? " (his season average)" : " (your line)";
+    const lineSrc = !lf_ ? "" : lf_.src === "book" ? " (DraftKings line)" : lf_.src === "avg" ? " (his season average)" : " (your line)";
     const avg = (rs) => (rs.length ? meanOf(rs.map((r) => logVal(r, k))) : null);
     const hit = (rs) => { const o = rs.filter((r) => logVal(r, k) > line).length; return rs.length ? `${o}/${rs.length}` : "–"; };
     const hitPct = (rs) => (rs.length ? rs.filter((r) => logVal(r, k) > line).length / rs.length : null);
@@ -1085,7 +1086,7 @@
     const ddBox = (cur_.length || pDD != null) ? `<div class="ddbox"><h4>Double-doubles &amp; triple-doubles</h4><div class="ddgrid">
         <div><div class="k">Double-doubles</div><div class="v">${frac(ddN(cur_), cur_.length)}</div><div class="s">${seasonName} · last 10: ${ddN(L10)} of ${L10.length}${close ? ` · ${close} near-miss${close > 1 ? "es" : ""} (one stat at 8–9)` : ""}</div></div>
         <div><div class="k">Triple-doubles</div><div class="v">${frac(tdN(cur_), cur_.length)}</div><div class="s">${seasonName} · last 10: ${tdN(L10)}${closeTd ? ` · ${closeTd} near-miss${closeTd > 1 ? "es" : ""}` : ""}</div></div>
-        <div><div class="k">Model tonight</div><div class="v">${pDD != null ? `DD ${pct(pDD)}` : "–"}</div><div class="s">${pDD != null ? `fair ${american(Math.min(0.999, Math.max(0.001, pDD)))} · triple-double ${pTD >= 0.001 ? pct(pTD) + " (fair " + american(Math.min(0.999, pTD)) + ")" : "under 0.1%"}` : "run this game to see tonight's chance"}</div></div>
+        <div><div class="k">Model tonight</div><div class="v">${pDD != null ? `DD ${pct(pDD)}` : "–"}</div><div class="s">${pDD != null ? `fair ${american(Math.min(0.999, Math.max(0.001, pDD)))}${ddBook(id, "dd") != null ? priceVsFair(ddBook(id, "dd"), pDD) : ""} · triple-double ${pTD >= 0.001 ? pct(pTD) + " (fair " + american(Math.min(0.999, pTD)) + ")" : "under 0.1%"}` : "run this game to see tonight's chance"}</div></div>
       </div>${card.key && pDD != null ? `<div class="ddbtns"><button class="add" id="pcDD">Add double-double: Yes</button><button class="add" id="pcDDn">No</button>${pTD >= 0.005 ? ` <button class="add" id="pcTD">Add triple-double: Yes</button>` : ""}</div>` : ""}</div>` : "";
     const statOpts = CARD_STATS.map((x) => `<option value="${x}" ${x === k ? "selected" : ""}>${STAT_LBL[x]}</option>`).join("");
     const st = mp && mp.status ? ` · <span class="st">${mp.status}</span>` : "";
@@ -1136,7 +1137,7 @@
     if (ctx && sim && sim.d[k]) {
       const o = pOver(sim.d[k], line), u = pUnder(sim.d[k], line), side = o >= u ? "o" : "u", pr = Math.max(o, u), c = conf(pr);
       const rs = reasonsFor(id, k, side, ctx, line);
-      take = `<div class="take"><b>Model's take:</b> ${c.label === "Pass" ? `toss-up at ${line} ${STAT_LBL[k]}${lineSrc} (${inTen(pr)} either way)` : `${side === "o" ? "OVER" : "UNDER"} ${line} ${STAT_LBL[k]}<span class="dim">${lineSrc}</span> · <span class="${c.cls}">${c.label}</span> <span class="stars">${c.stars}</span> · hits ${inTen(pr)}`}<br>${whyHtml(rs)}</div>`;
+      take = `<div class="take"><b>Model's take:</b> ${c.label === "Pass" ? `toss-up at ${line} ${STAT_LBL[k]}${lineSrc} (${inTen(pr)} either way)` : `${side === "o" ? "OVER" : "UNDER"} ${line} ${STAT_LBL[k]}<span class="dim">${lineSrc}</span> · <span class="${c.cls}">${c.label}</span> <span class="stars">${c.stars}</span> · hits ${inTen(pr)}`}${lf_ && lf_.src === "book" ? priceVsFair(side === "o" ? lf_.book.o : lf_.book.u, pr) : ` <span class="dim">· fair ${american(pr)}</span>`}<br>${whyHtml(rs)}</div>`;
     }
     $("pcardBox").innerHTML = `<button class="close" id="pcClose">✕</button>
       <h2>${P.name} <span class="pos">${P.pos}</span> <button class="fav ${favs.has(id) ? "on" : ""}" id="pcFav" title="Pin this player on the Today page">${favs.has(id) ? "★ Favorite" : "☆ Favorite"}</button></h2>
@@ -1670,10 +1671,16 @@
     const tag = against ? `<div class="against">↯ Goes against his last 10 (${pl.side === "u" ? `${ov10} of ${L10.length} over` : `${L10.length - ov10} of ${L10.length} under`})${basis === "blend" ? " — when that happened in our tracked games, the model was still right about 2 in 3 times" : ""}</div>` : "";
     return `<div class="play"><div class="what"><span class="pl" data-pid="${pl.p.id}" data-stat="${pl.k}" data-key="${key}">${pl.p.name}</span> <span class="dim">${pl.p.team} ${opp}</span></div>
       <div class="what">${pl.side === "o" ? "OVER" : "UNDER"} ${pl.line} ${STAT_LBL[pl.k]}</div>
-      <div class="conf"><span class="${c.cls}">${c.label}</span> <span class="stars">${c.stars}</span> · ${both(`${pct(pl.pr)} · fair ${american(pl.pr)} · projection ${meanOf(pl.p.d[pl.k]).toFixed(1)}`, `hits ${inTen(pl.pr)} · projection ${meanOf(pl.p.d[pl.k]).toFixed(1)}`)}${pl.src === "avg" ? ' <span class="dim">· line = his season average</span>' : pl.src === "book" ? ` <span class="dim">· sportsbook line (${pl.book.books} book${pl.book.books > 1 ? "s" : ""}), best price ${fmtAm(pl.side === "o" ? pl.book.o : pl.book.u)}</span>` : ' <span class="dim">· your line</span>'}${!pl.user && Math.abs(pl.role || 0) >= 6 ? ` <span class="st">· ${pl.role > 0 ? "bigger" : "smaller"} role tonight — books will likely adjust this line</span>` : ""}</div>
+      <div class="conf"><span class="${c.cls}">${c.label}</span> <span class="stars">${c.stars}</span> · ${both(`${pct(pl.pr)} · fair ${american(pl.pr)} · projection ${meanOf(pl.p.d[pl.k]).toFixed(1)}`, `hits ${inTen(pl.pr)} · projection ${meanOf(pl.p.d[pl.k]).toFixed(1)}`)}${pl.src === "avg" ? ' <span class="dim">· line = his season average</span>' : pl.src === "book" ? ` <span class="dim">· DraftKings line</span>${priceVsFair(pl.side === "o" ? pl.book.o : pl.book.u, pl.pr)}` : ' <span class="dim">· your line</span>'}${!pl.user && Math.abs(pl.role || 0) >= 6 ? ` <span class="st">· ${pl.role > 0 ? "bigger" : "smaller"} role tonight — books will likely adjust this line</span>` : ""}</div>
       ${tag}
       ${compact ? "" : `<div class="why">${why}</div>`}
       <div class="acts" style="margin-top:6px"><button class="add" data-tk="${key}" data-tid="${pl.p.id}" data-ts="${pl.k}" data-tside="${pl.side}" data-tl="${pl.line}">+ Parlay</button></div></div>`;
+  }
+  // "book -115 vs fair -150": is the sportsbook paying more than the model thinks the bet is worth?
+  function priceVsFair(am, p) {
+    if (am == null || p == null) return "";
+    const ev = p * (decOf(am) - 1) - (1 - p);
+    return ` <span class="pvf ${ev > 0.03 ? "edge-hi" : ev < -0.03 ? "edge-lo" : ""}">· book ${fmtAm(am)} vs fair ${american(p)} ${ev > 0.03 ? "(good price)" : ev < -0.03 ? "(book price too short)" : "(about even)"}</span>`;
   }
   function renderToday() {
     if (!slate || !model) return;
@@ -1702,7 +1709,7 @@
     $("todayFav").innerHTML = favs.size ? `<h3 class="sec">Your players</h3>${favRows.length ? `<ul class="favlist">${favRows.join("")}</ul>` : `<p class="dim">None of your favorite players are playing on this date.</p>`}` : "";
     // favorite plays
     const plays = slate.games.length ? todayPlays() : [];
-    $("todayPlays").innerHTML = `<h3 class="sec">Model's favorite plays <span class="dim">· strongest leans of the night, best stat per player, vs. his season average or your line</span></h3>` +
+    $("todayPlays").innerHTML = `<h3 class="sec">Model's favorite plays <span class="dim">· strongest leans of the night, best stat per player, vs. the DraftKings line (or his season average)</span></h3>` +
       (plays.length ? `<div class="plays">${plays.map((pl) => playCard(pl)).join("")}</div>` : `<p class="dim">${slate.games.length < all.length ? "Still simulating…" : "No strong leans tonight — the model sees most players right around their averages."}</p>`);
     // game cards
     // double-double watch: tonight's most likely double-doubles (and any real triple-double chances)
@@ -1962,10 +1969,14 @@
   }
   function lineInfo(p, k, d, m) {
     const key = p.id + "|" + k, user = lines[key] != null;
-    const line = user ? lines[key] : Math.floor(m) + 0.5;
+    const bk = !user && slate ? bookProp(p.id, k, slate.date) : null; // the sportsbook's line, when there is one
+    const line = user ? lines[key] : bk ? bk.line : Math.floor(m) + 0.5;
     const o = pOver(d, line), u = pUnder(d, line);
-    const edge = user ? Math.max(o, u) - BREAK_EVEN : null;
-    return { key, user, line, o, u, edge, side: o >= u ? "O" : "U" };
+    // edge: vs. the actual price when we have the book's line, otherwise vs. a standard -110
+    const be = (am) => (am == null ? BREAK_EVEN : 1 / decOf(am));
+    const eo = bk ? o - be(bk.o) : null, eu = bk ? u - be(bk.u) : null;
+    const edge = bk ? Math.max(eo, eu) : user ? Math.max(o, u) - BREAK_EVEN : null;
+    return { key, user, book: bk, line, o, u, edge, side: bk ? (eo >= eu ? "O" : "U") : o >= u ? "O" : "U" };
   }
   const slateAdd = (x, line, yn) => {
     const key = x.home ? `${x.opp}@${x.p.team}` : `${x.p.team}@${x.opp}`;
@@ -1992,12 +2003,12 @@
     rows.forEach((x) => (x.li = lineInfo(x.p, k, x.d, x.m)));
     if ($("slateSort").value === "edge") rows.sort((a, b) => (b.li.edge != null) - (a.li.edge != null) || (b.li.edge || 0) - (a.li.edge || 0) || b.m - a.m);
     else rows.sort((a, b) => b.m - a.m);
-    $("slateProps").innerHTML = `<tr><th>Player</th><th>Team</th><th class="adv">Avg min</th><th>Projection</th><th class="adv">Median</th><th class="adv">10th–90th</th><th>Line</th><th class="simp">Model's pick</th><th class="adv">Over</th><th class="adv">Under</th><th class="adv">Fair over</th><th class="adv">Fair under</th><th class="adv">Edge</th><th>Parlay</th></tr>` +
+    $("slateProps").innerHTML = `<tr><th>Player</th><th>Team</th><th class="adv">Avg min</th><th>Projection</th><th class="adv">Median</th><th class="adv">10th–90th</th><th>Line</th><th>DraftKings</th><th class="simp">Model's pick</th><th class="adv">Over</th><th class="adv">Under</th><th class="adv">Fair over</th><th class="adv">Fair under</th><th class="adv">Edge</th><th>Parlay</th></tr>` +
       rows.map((x) => {
         const L = x.li, oc = L.user && L.o >= 0.56 ? "edge-hi" : "", uc = L.user && L.u >= 0.56 ? "edge-lo" : "";
         const e = L.edge == null ? "" : `<span class="${L.edge > 0.035 ? (L.side === "O" ? "edge-hi" : "edge-lo") : L.edge > 0 ? "" : "dim"}">${L.edge > 0 ? "+" : ""}${(L.edge * 100).toFixed(1)}% ${L.side}</span>`;
         return `<tr>${nameCell(x)}<td class="adv">${x.min.toFixed(1)}</td><td>${x.m.toFixed(1)}</td><td class="adv">${quant(x.d, 0.5)}</td><td class="adv">${quant(x.d, 0.1)}–${quant(x.d, 0.9)}</td>
-          <td><input data-key="${L.key}" type="number" step="0.5" value="${L.line}"></td><td class="simp">${pickLabel(L.o, L.u)}</td>
+          <td><input data-key="${L.key}" type="number" step="0.5" value="${L.line}"></td><td>${L.book ? `<span class="bookpx">O ${fmtAm(L.book.o)} / U ${fmtAm(L.book.u)}</span>` : `<span class="dim">${L.user ? "your line" : "no line"}</span>`}</td><td class="simp">${pickLabel(L.o, L.u)}</td>
           <td class="adv ${oc}">${pct(L.o)}</td><td class="adv ${uc}">${pct(L.u)}</td><td class="adv">${american(L.o)}</td><td class="adv">${american(L.u)}</td><td class="adv">${e}</td>${slateAdd(x, L.line, false)}</tr>`;
       }).join("");
     wireSlateAdd(k);
@@ -2162,10 +2173,78 @@
   fetch("data/odds.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { bookProps = j; if (slate && slate.done) { renderToday(); renderEdges(); } }).catch(() => null);
   const decOf = (am) => (am == null ? null : am > 0 ? 1 + am / 100 : 1 + 100 / -am);
   const fmtAm = (am) => (am == null ? "–" : am > 0 ? "+" + am : String(am));
+  /* DraftKings player props, free, from ESPN's odds feed (no key needed). Each line comes as two prices at the same
+     number with no over/under label: the first is the over (checked against the matching "X+" milestone price when
+     DraftKings posts one, which is the same bet). Loaded for every game on the chosen date; ESPN caches ~14 min. */
+  const ESPN_PROP_TYPE = { "Total Points": "pts", "Total Rebounds": "reb", "Total Assists": "ast", "Total 3-Point Field Goals": "fg3m",
+    "Total Points, Rebounds, and Assists": "pra", "Total Points and Rebounds": "pr", "Total Points and Assists": "pa", "Total Assists and Rebounds": "ra",
+    "Total Steals": "stl", "Total Blocks": "blk" };
+  const ESPN_MILESTONE = { pts: "Points Milestones", reb: "Rebounds Milestones", ast: "Assists Milestones", fg3m: "3-Point Field Goals Milestones",
+    pra: "Points + Assists + Rebounds Milestones", pr: "Points + Rebounds Milestones", pa: "Points + Assists Milestones", stl: "Steals Milestones", blk: "Blocks Milestones" };
+  const espnProps = {}; // date -> { at, loading, props: { athleteId: { stat: [{book, line, o, u}], dd: {yes}, td: {yes} } }, games }
+  function loadEspnProps(date) {
+    const c = espnProps[date];
+    if (c && (c.loading || Date.now() - c.at < 10 * 60e3)) return c.loading || Promise.resolve(c);
+    const games = model.schedule.filter((g) => g.date === date && g.home_score == null && g.id);
+    const out = { at: Date.now(), props: {}, games: 0 };
+    const num = (v) => { const x = parseFloat(String(v).replace(/^\+/, "")); return isFinite(x) ? x : null; };
+    const one = (g) => {
+      const base = `https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/${g.id}/competitions/${g.id}/odds/100/propBets?limit=1000`;
+      const page = (n) => fetch(base + "&page=" + n).then((r) => (r.ok ? r.json() : { items: [] }));
+      return page(1).then((j) => (j.pageCount > 1 ? Promise.all(Array.from({ length: Math.min(j.pageCount, 4) - 1 }, (_, i) => page(i + 2))).then((more) => [j, ...more]) : [j])).then((pages) => {
+        const items = pages.flatMap((pg) => pg.items || []);
+        if (items.length) out.games++;
+        const by = {};
+        for (const it of items) {
+          const a = ((it.athlete && it.athlete.$ref) || "").match(/athletes\/(\d+)/);
+          if (!a) continue;
+          const t = it.type && it.type.name, price = num(it.odds && it.odds.american && it.odds.american.value);
+          const line = num((it.current && it.current.target && it.current.target.value) ?? (it.odds && it.odds.total && it.odds.total.value));
+          ((by[a[1]] = by[a[1]] || {})[t] = by[a[1]][t] || []).push({ line, price });
+        }
+        for (const [aid, types] of Object.entries(by)) {
+          const P = (out.props[aid] = out.props[aid] || {});
+          for (const [t, rows] of Object.entries(types)) {
+            if (t === "To Record a Double Double" && rows[0]) P.dd = { yes: rows[0].price };
+            if (t === "To Record a Triple Double" && rows[0]) P.td = { yes: rows[0].price };
+            const k = ESPN_PROP_TYPE[t];
+            if (!k) continue;
+            const byLine = {};
+            for (const r of rows) if (r.line != null && r.price != null) (byLine[r.line] = byLine[r.line] || []).push(r.price);
+            for (const [ln, prices] of Object.entries(byLine)) {
+              if (prices.length < 2) continue;
+              let [o, u] = prices;
+              const mil = (types[ESPN_MILESTONE[k]] || []).find((r) => r.line === Math.ceil(+ln)); // "N+" = over N-0.5
+              if (mil && Math.abs(decOf(u) - decOf(mil.price)) < Math.abs(decOf(o) - decOf(mil.price))) [o, u] = [u, o];
+              (P[k] = P[k] || []).push({ book: "draftkings", line: +ln, o, u });
+            }
+          }
+        }
+      }).catch(() => {});
+    };
+    const p = Promise.all(games.map(one)).then(() => { out.at = Date.now(); espnProps[date] = out; afterLines(); return out; });
+    espnProps[date] = Object.assign(c || { at: 0, props: {} }, { loading: p });
+    return p;
+  }
+  function afterLines() { // new sportsbook lines arrived: refresh everything that judges a line
+    if (slate && slate.done) { renderToday(); renderSlateProps(); }
+    renderEdges();
+    if (card) renderCard();
+  }
+  /* Every book line we have for a player and stat on a date: The Odds API file (if set up) plus DraftKings via ESPN. */
+  function ddBook(id, k, date) { // DraftKings "yes" price for a double-double / triple-double
+    const e = espnProps[date || $("dateSel").value];
+    return e && e.props[id] && e.props[id][k] ? e.props[id][k].yes : null;
+  }
+  function propRows(id, k, date) {
+    const a = bookProps && bookProps.date === date && bookProps.props && bookProps.props[id] && bookProps.props[id][k] || [];
+    const e = espnProps[date] && espnProps[date].props[id] && espnProps[date].props[id][k] || [];
+    return a.concat(e.filter((r) => !a.some((x) => x.book === r.book && x.line === r.line)));
+  }
   /* One consensus line per player and stat: the line most books hang, with the best over and under price at it. */
   function bookProp(id, k, date) {
-    if (!bookProps || bookProps.date !== date || !bookProps.props || !bookProps.props[id] || !bookProps.props[id][k]) return null;
-    const rows = bookProps.props[id][k], cnt = {};
+    const rows = propRows(id, k, date), cnt = {};
+    if (!rows.length) return null;
     for (const r of rows) cnt[r.line] = (cnt[r.line] || 0) + 1;
     const line = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || Math.abs(a - meanOf(rows.map((r) => r.line))) - Math.abs(b - meanOf(rows.map((r) => r.line))))[0];
     const at = rows.filter((r) => r.line === line);
@@ -2242,6 +2321,7 @@
           if (b.o != null) add(key, { type: "prop", id: p.id, stat: k, side: "o", line: b.line }, b.o, b.fairO, r, BOOK_NAME[b.oBook] || b.oBook);
           if (b.u != null) add(key, { type: "prop", id: p.id, stat: k, side: "u", line: b.line }, b.u, b.fairO == null ? null : 1 - b.fairO, r, BOOK_NAME[b.uBook] || b.uBook);
         }
+        for (const k of ["dd", "td"]) { const am = ddBook(p.id, k, date); if (am != null && p.d[k]) add(key, { type: "prop", id: p.id, stat: k, side: "o", line: 0.5 }, am, null, r, "DraftKings"); }
       }
     }
     return out.sort((a, b) => b.ev - a.ev);
@@ -2285,9 +2365,11 @@
     else if (!edgeSlate || edgeSlate.key !== edgeKey(date)) runEdgeSlate(date);
     const es = edgeSlateNow();
     if (edgeLinesDate !== date) { edgeLinesDate = date; edgeLines = {}; espnLines(date).then((l) => { edgeLines = l; renderEdges(); }); }
-    const nGame = Object.keys(edgeLines).length, nProp = bookProps && bookProps.date === date ? Object.keys(bookProps.props || {}).length : 0;
-    const propNote = nProp ? `prop lines for ${nProp} players (best price across ${Object.values(BOOK_NAME).slice(0, 4).join(", ")} and more${bookProps.fetched ? `, fetched ${new Date(bookProps.fetched).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""})`
-      : bookProps && bookProps.note && /yet/.test(bookProps.note) && date === todayET() ? "player prop lines arrive with the afternoon update (about 4:45pm ET)" : `no player prop lines${bookProps && bookProps.props ? " for this date" : " — see “Setting up prop lines” below"}`;
+    loadEspnProps(date);
+    const nGame = Object.keys(edgeLines).length, ep = espnProps[date];
+    const nProp = new Set([...(bookProps && bookProps.date === date ? Object.keys(bookProps.props || {}) : []), ...(ep && ep.props ? Object.keys(ep.props) : [])]).size;
+    const oddsApi = bookProps && bookProps.date === date && bookProps.props && Object.keys(bookProps.props).length;
+    const propNote = nProp ? `player props for ${nProp} players from DraftKings (via ESPN)${oddsApi ? " plus other books (The Odds API)" : ""}` : ep && ep.loading ? "loading DraftKings player props…" : "no player prop lines posted for this date yet";
     $("edgeInfo").innerHTML = `Game lines from ESPN for ${nGame} game${nGame === 1 ? "" : "s"} · ${propNote}`;
     if (!es || es.date !== date || !es.done) { $("edgeBody").innerHTML = `<p class="dim">Simulating the games on ${fmtDay(date)} with blended stats… <span id="edgeProg">${es === slate ? $("todayProg").style.width || "" : Math.round(((es && es.prog) || 0) * 100) + "%"}</span></p>`; return; }
     const kind = $("edgeKind").value, minE = +$("edgeMin").value;

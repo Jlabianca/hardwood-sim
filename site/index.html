@@ -59,7 +59,7 @@
     <div id="todayDD"></div>
     <h3 class="sec">Games</h3>
     <div class="gcards" id="todayGames"></div>
-    <p class="note">Every number comes from simulating each game thousands of times. "Favorite plays" compare the model with each player's season average (or your own line, if you typed one), not with a sportsbook line. The model hasn't been shown to beat the books, so use these as a starting point for research, not as bets.</p>
+    <p class="note">Every number comes from simulating each game thousands of times. "Favorite plays" use DraftKings' line when one is posted (otherwise his season average, or your own line if you typed one), and show the book's price next to the model's fair price. The model hasn't been shown to beat the books, so use these as a starting point for research, not as bets.</p>
   </section>
 
   <!-- EDGES -->
@@ -69,8 +69,8 @@
     <div class="controls"><label>Show <select id="edgeKind"><option value="all">everything</option><option value="props">player props</option><option value="games">game lines</option></select></label>
       <label>Value at least <select id="edgeMin"><option value="0">+$0 per $100</option><option value="0.03">+$3</option><option value="0.06" selected>+$6</option><option value="0.1">+$10</option><option value="-1">show all, even bad prices</option></select></label></div>
     <div id="edgeBody"></div>
-    <details class="note"><summary>Setting up prop lines</summary>
-      <p>Game lines (moneyline, spread, total) come from ESPN and need no setup. Player prop lines come from The Odds API, which needs a free key: sign up at the-odds-api.com (free plan, 500 credits a month), then in GitHub open the hardwood-sim repo → Settings → Secrets and variables → Actions → New repository secret, name it <code>ODDS_API_KEY</code> and paste the key. The site then fetches points props once a day around 4:45pm ET (about 10 credits a night, inside the free plan). For more markets on a paid plan, add a repository <em>variable</em> <code>ODDS_MARKETS</code> such as <code>player_points,player_rebounds,player_assists,player_threes</code>.</p></details>
+    <details class="note"><summary>Where the lines come from</summary><p>Game lines and DraftKings player props (points, rebounds, assists, threes, combos, steals, blocks, double-doubles) come free from ESPN's odds feed, no setup needed. Optional: add other books through The Odds API below.</p>
+      <p>To compare more sportsbooks, add a free key from The Odds API: sign up at the-odds-api.com (free plan, 500 credits a month), then in GitHub open the hardwood-sim repo → Settings → Secrets and variables → Actions → New repository secret, name it <code>ODDS_API_KEY</code> and paste the key. The site then fetches points props once a day around 4:45pm ET (about 10 credits a night, inside the free plan). For more markets on a paid plan, add a repository <em>variable</em> <code>ODDS_MARKETS</code> such as <code>player_points,player_rebounds,player_assists,player_threes</code>.</p></details>
   </section>
 
   <!-- BETS -->
