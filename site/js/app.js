@@ -2321,7 +2321,9 @@
           if (b.o != null) add(key, { type: "prop", id: p.id, stat: k, side: "o", line: b.line }, b.o, b.fairO, r, BOOK_NAME[b.oBook] || b.oBook);
           if (b.u != null) add(key, { type: "prop", id: p.id, stat: k, side: "u", line: b.line }, b.u, b.fairO == null ? null : 1 - b.fairO, r, BOOK_NAME[b.uBook] || b.uBook);
         }
-        for (const k of ["dd", "td"]) { const am = ddBook(p.id, k, date); if (am != null && p.d[k]) add(key, { type: "prop", id: p.id, stat: k, side: "o", line: 0.5 }, am, null, r, "DraftKings"); }
+        // double-doubles: only when DraftKings itself gives him a real shot (+400 or shorter). On long shots the model's
+        // chance hasn't been checked against results, and its gaps there are more likely its own error than value.
+        for (const k of ["dd", "td"]) { const am = ddBook(p.id, k, date); if (am != null && am <= 400 && p.d[k]) add(key, { type: "prop", id: p.id, stat: k, side: "o", line: 0.5 }, am, null, r, "DraftKings"); }
       }
     }
     return out.sort((a, b) => b.ev - a.ev);
@@ -2381,7 +2383,7 @@
       const plain = `model ${inTen(r.p)}, the price pays like ${inTen(1 / decOf(r.am))}`;
       return `<tr><td>${r.leg.type === "prop" ? `<span class="pl" data-pid="${r.leg.id}" data-stat="${r.leg.stat}" data-key="${r.key}">${legText(r.leg, r.key)}</span>` : legText(r.leg, r.key)} <span class="dim">${g}</span></td>
         <td>${fmtAm(r.am)} <span class="dim">${r.src || ""}</span></td><td class="adv">${pct(r.p)}${r.push >= 0.02 ? ` <span class="dim">push ${pct(r.push)}</span>` : ""}</td><td class="adv">${r.fair == null ? "–" : pct(r.fair)}</td>
-        <td><span class="${r.edge >= 0.03 ? "edge-hi" : r.edge < 0 ? "edge-lo" : ""}">${r.edge == null ? "–" : (r.edge >= 0 ? "+" : "") + (r.edge * 100).toFixed(1) + "%"}</span><span class="simp dim"> ${plain}</span>${r.edge != null && r.edge >= 0.15 ? `<div class="st">⚠ gap this big: check the news first, the book may know something (injury, role change)</div>` : ""}</td>
+        <td><span class="${r.edge >= 0.03 ? "edge-hi" : r.edge < 0 ? "edge-lo" : ""}">${r.edge == null ? "–" : (r.edge >= 0 ? "+" : "") + (r.edge * 100).toFixed(1) + "%"}</span><span class="simp dim"> ${plain}</span>${(r.edge != null && r.edge >= 0.15) || r.ev >= 0.4 ? `<div class="st">⚠ gap this big: check the news first, the book may know something (injury, role change), or the model may be off</div>` : ""}</td>
         <td><b class="${r.ev > 0 ? "edge-hi" : "edge-lo"}">${r.ev >= 0 ? "+" : "−"}$${Math.abs(r.ev * 100).toFixed(1)}</b></td>
         <td class="acts"><button class="add" data-i="${i}">+ Parlay</button> <button class="logb" data-i="${i}">Log bet</button></td></tr>`;
     }).join("") + `</table></div><p class="note">Edge = model chance minus the book's chance once its built-in margin (the vig) is removed. Value per $100 = what a $100 bet at this price wins or loses on average if the model is right. Even good models are wrong a lot on single games: look for edges of several percent, and treat small ones as noise.</p>`;
