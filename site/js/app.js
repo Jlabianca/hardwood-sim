@@ -81,7 +81,7 @@
     initControls();
     initBets();
     initDock();
-    setTimeout(() => loadEspnProps($("dateSel").value), 0); // DraftKings prop lines for the chosen date
+    setTimeout(() => { loadEspnProps($("dateSel").value); loadFanDuel($("dateSel").value); renderFdBox(); }, 0); // sportsbook lines for the chosen date
     if (basis !== "season" && basis !== "blend") basis = model.default_basis || "season";
     $("basisSel").value = basis;
     $("basisSel").onchange = () => {
@@ -136,7 +136,7 @@
     const dates = [...new Set(model.schedule.map((g) => g.date))];
     const def = defaultDate(), t = todayET();
     $("dateSel").innerHTML = dates.map((d) => `<option value="${d}" ${d === def ? "selected" : ""}>${fmtDay(d)}${d === t ? " (today)" : ""}</option>`).join("");
-    $("dateSel").onchange = () => { loadEspnProps($("dateSel").value); renderGames(); slateStale = true; if (activeTab() === "slate" || activeTab() === "today") runSlate(); if (activeTab() === "dvp") renderDvp(); if (activeTab() === "edges") renderEdges(); };
+    $("dateSel").onchange = () => { loadEspnProps($("dateSel").value); loadFanDuel($("dateSel").value); renderFdBox(); renderGames(); slateStale = true; if (activeTab() === "slate" || activeTab() === "today") runSlate(); if (activeTab() === "dvp") renderDvp(); if (activeTab() === "edges") renderEdges(); };
     const teams = Object.keys(model.teams).sort();
     const opts = teams.map((t) => `<option>${t}</option>`).join("");
     $("awaySel").innerHTML = opts; $("homeSel").innerHTML = opts;
@@ -1063,7 +1063,7 @@
     // same line as the Today page: yours, else the sportsbook's, else his season average; the model's own number only as a last resort
     const lf_ = lineFor(id, k, $("dateSel").value);
     const line = lf_ ? lf_.line : simMean != null ? Math.floor(simMean) + 0.5 : recentForLine.length ? Math.floor(meanOf(recentForLine)) + 0.5 : 0.5;
-    const lineSrc = !lf_ ? "" : lf_.src === "book" ? " (DraftKings line)" : lf_.src === "avg" ? " (his season average)" : " (your line)";
+    const lineSrc = !lf_ ? "" : lf_.src === "book" ? ` (${bookLabel()} line)` : lf_.src === "avg" ? " (his season average)" : " (your line)";
     const avg = (rs) => (rs.length ? meanOf(rs.map((r) => logVal(r, k))) : null);
     const hit = (rs) => { const o = rs.filter((r) => logVal(r, k) > line).length; return rs.length ? `${o}/${rs.length}` : "–"; };
     const hitPct = (rs) => (rs.length ? rs.filter((r) => logVal(r, k) > line).length / rs.length : null);
@@ -1671,7 +1671,7 @@
     const tag = against ? `<div class="against">↯ Goes against his last 10 (${pl.side === "u" ? `${ov10} of ${L10.length} over` : `${L10.length - ov10} of ${L10.length} under`})${basis === "blend" ? " — when that happened in our tracked games, the model was still right about 2 in 3 times" : ""}</div>` : "";
     return `<div class="play"><div class="what"><span class="pl" data-pid="${pl.p.id}" data-stat="${pl.k}" data-key="${key}">${pl.p.name}</span> <span class="dim">${pl.p.team} ${opp}</span></div>
       <div class="what">${pl.side === "o" ? "OVER" : "UNDER"} ${pl.line} ${STAT_LBL[pl.k]}</div>
-      <div class="conf"><span class="${c.cls}">${c.label}</span> <span class="stars">${c.stars}</span> · ${both(`${pct(pl.pr)} · fair ${american(pl.pr)} · projection ${meanOf(pl.p.d[pl.k]).toFixed(1)}`, `hits ${inTen(pl.pr)} · projection ${meanOf(pl.p.d[pl.k]).toFixed(1)}`)}${pl.src === "avg" ? ' <span class="dim">· line = his season average</span>' : pl.src === "book" ? ` <span class="dim">· DraftKings line</span>${priceVsFair(pl.side === "o" ? pl.book.o : pl.book.u, pl.pr)}` : ' <span class="dim">· your line</span>'}${!pl.user && Math.abs(pl.role || 0) >= 6 ? ` <span class="st">· ${pl.role > 0 ? "bigger" : "smaller"} role tonight — books will likely adjust this line</span>` : ""}</div>
+      <div class="conf"><span class="${c.cls}">${c.label}</span> <span class="stars">${c.stars}</span> · ${both(`${pct(pl.pr)} · fair ${american(pl.pr)} · projection ${meanOf(pl.p.d[pl.k]).toFixed(1)}`, `hits ${inTen(pl.pr)} · projection ${meanOf(pl.p.d[pl.k]).toFixed(1)}`)}${pl.src === "avg" ? ' <span class="dim">· line = his season average</span>' : pl.src === "book" ? ` <span class="dim">· ${bookLabel(slate && slate.date)} line</span>${priceVsFair(pl.side === "o" ? pl.book.o : pl.book.u, pl.pr)}` : ' <span class="dim">· your line</span>'}${!pl.user && Math.abs(pl.role || 0) >= 6 ? ` <span class="st">· ${pl.role > 0 ? "bigger" : "smaller"} role tonight — books will likely adjust this line</span>` : ""}</div>
       ${tag}
       ${compact ? "" : `<div class="why">${why}</div>`}
       <div class="acts" style="margin-top:6px"><button class="add" data-tk="${key}" data-tid="${pl.p.id}" data-ts="${pl.k}" data-tside="${pl.side}" data-tl="${pl.line}">+ Parlay</button></div></div>`;
@@ -1709,7 +1709,7 @@
     $("todayFav").innerHTML = favs.size ? `<h3 class="sec">Your players</h3>${favRows.length ? `<ul class="favlist">${favRows.join("")}</ul>` : `<p class="dim">None of your favorite players are playing on this date.</p>`}` : "";
     // favorite plays
     const plays = slate.games.length ? todayPlays() : [];
-    $("todayPlays").innerHTML = `<h3 class="sec">Model's favorite plays <span class="dim">· strongest leans of the night, best stat per player, vs. the DraftKings line (or his season average)</span></h3>` +
+    $("todayPlays").innerHTML = `<h3 class="sec">Model's favorite plays <span class="dim">· strongest leans of the night, best stat per player, vs. the ${bookLabel(date)} line (or his season average)</span></h3>` +
       (plays.length ? `<div class="plays">${plays.map((pl) => playCard(pl)).join("")}</div>` : `<p class="dim">${slate.games.length < all.length ? "Still simulating…" : "No strong leans tonight — the model sees most players right around their averages."}</p>`);
     // game cards
     // double-double watch: tonight's most likely double-doubles (and any real triple-double chances)
@@ -1887,7 +1887,7 @@
   function renderSlateGames() {
     if (!slate) return;
     const head = `<tr><th>Game</th><th>Tip</th><th>Proj score</th><th>Win %</th><th>Fair ML</th><th>Fair spread</th><th title="Sportsbook spread for the home team, e.g. -4.5">Home spread</th><th>Cover</th><th>Proj total</th><th>Market total</th><th>Over / under</th><th>Add to slip</th></tr>`;
-    espnLines(slate.date).then((Ls) => { // fill in the sportsbook spread and total where you haven't typed one
+    (fdActive(slate.date) ? Promise.resolve(fd[slate.date].games) : espnLines(slate.date)).then((Ls) => { // fill in the sportsbook spread and total where you haven't typed one
       let ch = false;
       for (const x of slate.games) { const L = Ls[`${x.g.away}@${x.g.home}`]; if (!L) continue; if (x.g.home_spread == null && L.spread != null) { x.g.home_spread = L.spread; ch = true; } if (x.g.total == null && L.total != null) { x.g.total = L.total; ch = true; } }
       if (ch) renderSlateGames();
@@ -2003,7 +2003,7 @@
     rows.forEach((x) => (x.li = lineInfo(x.p, k, x.d, x.m)));
     if ($("slateSort").value === "edge") rows.sort((a, b) => (b.li.edge != null) - (a.li.edge != null) || (b.li.edge || 0) - (a.li.edge || 0) || b.m - a.m);
     else rows.sort((a, b) => b.m - a.m);
-    $("slateProps").innerHTML = `<tr><th>Player</th><th>Team</th><th class="adv">Avg min</th><th>Projection</th><th class="adv">Median</th><th class="adv">10th–90th</th><th>Line</th><th>DraftKings</th><th class="simp">Model's pick</th><th class="adv">Over</th><th class="adv">Under</th><th class="adv">Fair over</th><th class="adv">Fair under</th><th class="adv">Edge</th><th>Parlay</th></tr>` +
+    $("slateProps").innerHTML = `<tr><th>Player</th><th>Team</th><th class="adv">Avg min</th><th>Projection</th><th class="adv">Median</th><th class="adv">10th–90th</th><th>Line</th><th>${bookLabel(slate.date)}</th><th class="simp">Model's pick</th><th class="adv">Over</th><th class="adv">Under</th><th class="adv">Fair over</th><th class="adv">Fair under</th><th class="adv">Edge</th><th>Parlay</th></tr>` +
       rows.map((x) => {
         const L = x.li, oc = L.user && L.o >= 0.56 ? "edge-hi" : "", uc = L.user && L.u >= 0.56 ? "edge-lo" : "";
         const e = L.edge == null ? "" : `<span class="${L.edge > 0.035 ? (L.side === "O" ? "edge-hi" : "edge-lo") : L.edge > 0 ? "" : "dim"}">${L.edge > 0 ? "+" : ""}${(L.edge * 100).toFixed(1)}% ${L.side}</span>`;
@@ -2231,12 +2231,114 @@
     renderEdges();
     if (card) renderCard();
   }
-  /* Every book line we have for a player and stat on a date: The Odds API file (if set up) plus DraftKings via ESPN. */
-  function ddBook(id, k, date) { // DraftKings "yes" price for a double-double / triple-double
-    const e = espnProps[date || $("dateSel").value];
+  /* ---- FanDuel, from The Odds API, called straight from this browser ----
+     The key is saved only in this browser (like the bet-sync token), never in the site's code. Once FanDuel lines
+     are loaded for a date, the site uses FanDuel only: props, double-doubles and game lines. Until then it shows
+     DraftKings (free via ESPN), labeled as such. Credits: event list free; game lines 3; each prop market 1 per game. */
+  const FD_MARKETS = [["player_points", "pts", "Points"], ["player_rebounds", "reb", "Rebounds"], ["player_assists", "ast", "Assists"], ["player_threes", "fg3m", "3-pointers"],
+    ["player_points_rebounds_assists", "pra", "Pts+Reb+Ast"], ["player_points_rebounds", "pr", "Pts+Reb"], ["player_points_assists", "pa", "Pts+Ast"], ["player_rebounds_assists", "ra", "Reb+Ast"],
+    ["player_steals", "stl", "Steals"], ["player_blocks", "blk", "Blocks"], ["player_double_double", "dd", "Double-double"]];
+  let fdCfg = null; try { fdCfg = JSON.parse(localStorage.getItem("hw_fd") || "null"); } catch (e) {}
+  const fd = {}; // date -> { at, games: { "A@H": {...} }, props: { id: { stat: [{book,line,o,u}], dd: {yes} } }, credits, err }
+  try { const c = JSON.parse(localStorage.getItem("hw_fd_cache") || "null"); if (c && c.date) fd[c.date] = c.data; } catch (e) {}
+  const nameKey = (n) => String(n).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.'`]/g, "").replace(/\b(jr|sr|ii|iii|iv|v)\b/g, "").replace(/[^a-z]+/g, " ").trim();
+  function fdActive(date) { return !!(fdCfg && fd[date] && !fd[date].err && (Object.keys(fd[date].props).length || Object.keys(fd[date].games).length)); }
+  async function loadFanDuel(date, force) {
+    if (!fdCfg || !model) return;
+    const c = fd[date];
+    if (!force && c && (c.loading || Date.now() - c.at < (fdCfg.every || 90) * 60e3)) return;
+    const out = { at: Date.now(), games: {}, props: {}, credits: null, err: null, loading: true };
+    fd[date] = Object.assign(c || {}, { loading: true });
+    renderFdBox("Loading FanDuel lines…");
+    const API = "https://api.the-odds-api.com/v4/sports/basketball_nba";
+    const get = async (path, q) => {
+      const r = await fetch(`${API}${path}?apiKey=${encodeURIComponent(fdCfg.key)}&${q || ""}`, { cache: "no-store" });
+      const left = r.headers.get("x-requests-remaining"); if (left != null) out.credits = +left;
+      if (r.status === 401) throw new Error("The Odds API didn't accept the key");
+      if (r.status === 429) throw new Error("out of Odds API credits for this month (or too many requests)");
+      if (!r.ok) throw new Error("The Odds API answered " + r.status);
+      return r.json();
+    };
+    try {
+      // match teams by nickname ("Clippers"): the full names differ between sources ("LA" vs "Los Angeles Clippers")
+      const nick = (n) => String(n).trim().split(/\s+/).pop().toLowerCase();
+      const byNick = {}; for (const [ab, t] of Object.entries(model.teams)) byNick[nick(t.name)] = ab;
+      const byName = new Proxy({}, { get: (_, n) => byNick[nick(n)] });
+      const etDate = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+      const events = (await get("/events")).filter((e) => etDate(e.commence_time) === date && byName[e.home_team] && byName[e.away_team]);
+      if (events.length) {
+        // game lines for the whole slate in one call
+        const gl = await get("/odds", "regions=us&markets=h2h,spreads,totals&oddsFormat=american&bookmakers=fanduel");
+        for (const e of gl) {
+          const A = byName[e.away_team], H = byName[e.home_team]; if (!A || !H || etDate(e.commence_time) !== date) continue;
+          const bk = (e.bookmakers || []).find((b) => b.key === "fanduel"); if (!bk) continue;
+          const L = { provider: "FanDuel" }, mk = (k) => (bk.markets || []).find((m) => m.key === k);
+          const ml = mk("h2h"), sp = mk("spreads"), tot = mk("totals");
+          if (ml) for (const o of ml.outcomes) { if (o.name === e.home_team) L.mlH = o.price; if (o.name === e.away_team) L.mlA = o.price; }
+          if (sp) for (const o of sp.outcomes) { if (o.name === e.home_team) { L.spread = o.point; L.spH = o.price; } if (o.name === e.away_team) L.spA = o.price; }
+          if (tot) for (const o of tot.outcomes) { if (/over/i.test(o.name)) { L.total = o.point; L.ovP = o.price; } else L.unP = o.price; }
+          out.games[`${A}@${H}`] = L;
+        }
+        // player props, one call per game for the markets you picked
+        const keys = (fdCfg.markets && fdCfg.markets.length ? fdCfg.markets : ["player_points"]).join(",");
+        const ids = {}; for (const e of events) for (const t of [byName[e.away_team], byName[e.home_team]]) for (const p of model.teams[t].players) (ids[e.id] = ids[e.id] || {})[nameKey(p.name)] = p.id;
+        for (const e of events) {
+          const j = await get(`/events/${e.id}/odds`, `regions=us&markets=${keys}&oddsFormat=american&bookmakers=fanduel`);
+          const bk = (j.bookmakers || []).find((b) => b.key === "fanduel"); if (!bk) continue;
+          for (const m of bk.markets || []) {
+            const stat = (FD_MARKETS.find((x) => x[0] === m.key) || [])[1]; if (!stat) continue;
+            const rows = {};
+            for (const o of m.outcomes || []) {
+              const id = ids[e.id][nameKey(o.description || "")]; if (!id) continue;
+              if (stat === "dd") { if (/yes/i.test(o.name)) (out.props[id] = out.props[id] || {}).dd = { yes: o.price }; continue; }
+              if (o.point == null) continue;
+              const r = (rows[id + "|" + o.point] = rows[id + "|" + o.point] || { id, book: "fanduel", line: o.point });
+              r[/over/i.test(o.name) ? "o" : "u"] = o.price;
+            }
+            for (const r of Object.values(rows)) { const P = (out.props[r.id] = out.props[r.id] || {}); (P[stat] = P[stat] || []).push({ book: "fanduel", line: r.line, o: r.o, u: r.u }); }
+          }
+        }
+      }
+    } catch (e) { out.err = e.message || String(e); }
+    out.loading = false; out.at = Date.now();
+    fd[date] = out;
+    if (!out.err) try { localStorage.setItem("hw_fd_cache", JSON.stringify({ date, data: out })); } catch (e) {}
+    if (edgeLinesDate === date && fdActive(date)) edgeLines = out.games;
+    renderFdBox(); afterLines();
+  }
+  function renderFdBox(busy) {
+    const el = $("fdBox"); if (!el) return;
+    const date = $("dateSel").value, c = fd[date];
+    if (!fdCfg) {
+      el.innerHTML = `<b>Use FanDuel lines</b> <span class="dim">— showing DraftKings (free) until you add a key.</span>
+        <div class="syncform"><input id="fdKey" type="password" placeholder="The Odds API key" autocomplete="off" spellcheck="false"> <button id="fdGo" class="primary">Use FanDuel</button></div>
+        <details><summary>How to get a key (2 minutes, free)</summary><ol><li>Go to the-odds-api.com and sign up for the free Starter plan (500 credits a month). The key arrives by email.</li><li>Paste it above and press Use FanDuel. Do the same on your phone.</li></ol>
+        <p class="dim">The key is saved only in this browser. Each time lines load it costs about 3 credits for game lines plus 1 per game for each prop market you pick: on a 10-game night with just Points that's about 13. The free plan covers Points once or twice a day; the $30 plan (20,000 credits) covers every market and frequent refreshes.</p></details>`;
+      $("fdGo").onclick = () => { const k = $("fdKey").value.trim(); if (k.length < 20) { toast("That doesn't look like an Odds API key"); return; } fdCfg = { key: k, markets: ["player_points"], every: 120 }; try { localStorage.setItem("hw_fd", JSON.stringify(fdCfg)); } catch (e) {} loadFanDuel(date, true); };
+      return;
+    }
+    const nP = c && c.props ? Object.keys(c.props).length : 0, nG = c && c.games ? Object.keys(c.games).length : 0;
+    const status = busy || (c && c.err ? `<span class="edge-lo">FanDuel problem: ${c.err}</span>` : c && c.at ? `FanDuel: ${nG} games, ${nP} players · loaded ${new Date(c.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}${c.credits != null ? ` · ${c.credits} credits left this month` : ""}` : "FanDuel: not loaded for this date yet");
+    const perLoad = 3 + (fdCfg.markets.length || 1) * (model.schedule.filter((g) => g.date === date && g.home_score == null).length || 10);
+    el.innerHTML = `<b>Sportsbook: FanDuel</b> · ${status} <button id="fdNow">Reload</button> <button id="fdOff">Remove key</button>
+      <details><summary>Markets and refresh (about ${perLoad} credits per load tonight)</summary><div class="fdmk">${FD_MARKETS.map(([k, , t]) => `<label><input type="checkbox" value="${k}" ${fdCfg.markets.includes(k) ? "checked" : ""}> ${t}</label>`).join("")}</div>
+      <label>Reload on its own every <select id="fdEvery">${[[60, "hour"], [120, "2 hours"], [240, "4 hours"], [100000, "never (Reload button only)"]].map(([v, t]) => `<option value="${v}" ${+fdCfg.every === v ? "selected" : ""}>${t}</option>`).join("")}</select></label></details>`;
+    $("fdNow").onclick = () => loadFanDuel(date, true);
+    $("fdOff").onclick = () => { fdCfg = null; try { localStorage.removeItem("hw_fd"); localStorage.removeItem("hw_fd_cache"); } catch (e) {} for (const d in fd) delete fd[d]; edgeLinesDate = null; renderFdBox(); afterLines(); };
+    el.querySelectorAll(".fdmk input").forEach((cb) => (cb.onchange = () => { fdCfg.markets = [...el.querySelectorAll(".fdmk input:checked")].map((x) => x.value); try { localStorage.setItem("hw_fd", JSON.stringify(fdCfg)); } catch (e) {} renderFdBox(); }));
+    $("fdEvery").onchange = () => { fdCfg.every = +$("fdEvery").value; try { localStorage.setItem("hw_fd", JSON.stringify(fdCfg)); } catch (e) {} };
+  }
+  /* Every book line we have for a player and stat on a date. With FanDuel loaded: FanDuel only. Otherwise DraftKings via
+     ESPN, plus anything the optional Odds API file had. */
+  function ddBook(id, k, date) { // "yes" price for a double-double / triple-double
+    date = date || $("dateSel").value;
+    if (fdActive(date)) { const P = fd[date].props[id]; return P && P[k] ? P[k].yes : null; }
+    const e = espnProps[date];
     return e && e.props[id] && e.props[id][k] ? e.props[id][k].yes : null;
   }
+  function bookLabel(date) { return fdActive(date || $("dateSel").value) ? "FanDuel" : "DraftKings"; }
   function propRows(id, k, date) {
+    if (fdActive(date)) return (fd[date].props[id] && fd[date].props[id][k]) || [];
     const a = bookProps && bookProps.date === date && bookProps.props && bookProps.props[id] && bookProps.props[id][k] || [];
     const e = espnProps[date] && espnProps[date].props[id] && espnProps[date].props[id][k] || [];
     return a.concat(e.filter((r) => !a.some((x) => x.book === r.book && x.line === r.line)));
@@ -2323,7 +2425,7 @@
         }
         // double-doubles: only when DraftKings itself gives him a real shot (+400 or shorter). On long shots the model's
         // chance hasn't been checked against results, and its gaps there are more likely its own error than value.
-        for (const k of ["dd", "td"]) { const am = ddBook(p.id, k, date); if (am != null && am <= 400 && p.d[k]) add(key, { type: "prop", id: p.id, stat: k, side: "o", line: 0.5 }, am, null, r, "DraftKings"); }
+        for (const k of ["dd", "td"]) { const am = ddBook(p.id, k, date); if (am != null && am <= 400 && p.d[k]) add(key, { type: "prop", id: p.id, stat: k, side: "o", line: 0.5 }, am, null, r, bookLabel(date)); }
       }
     }
     return out.sort((a, b) => b.ev - a.ev);
@@ -2366,13 +2468,16 @@
     if (basis === EDGE_BASIS) { if (!slate || slateStale || slate.date !== date) runSlate(); }
     else if (!edgeSlate || edgeSlate.key !== edgeKey(date)) runEdgeSlate(date);
     const es = edgeSlateNow();
-    if (edgeLinesDate !== date) { edgeLinesDate = date; edgeLines = {}; espnLines(date).then((l) => { edgeLines = l; renderEdges(); }); }
+    if (fdActive(date)) { edgeLines = fd[date].games; edgeLinesDate = date; }
+    else if (edgeLinesDate !== date) { edgeLinesDate = date; edgeLines = {}; espnLines(date).then((l) => { if (!fdActive(date)) { edgeLines = l; renderEdges(); } }); }
+    loadFanDuel(date);
     loadEspnProps(date);
     const nGame = Object.keys(edgeLines).length, ep = espnProps[date];
     const nProp = new Set([...(bookProps && bookProps.date === date ? Object.keys(bookProps.props || {}) : []), ...(ep && ep.props ? Object.keys(ep.props) : [])]).size;
     const oddsApi = bookProps && bookProps.date === date && bookProps.props && Object.keys(bookProps.props).length;
-    const propNote = nProp ? `player props for ${nProp} players from DraftKings (via ESPN)${oddsApi ? " plus other books (The Odds API)" : ""}` : ep && ep.loading ? "loading DraftKings player props…" : "no player prop lines posted for this date yet";
-    $("edgeInfo").innerHTML = `Game lines from ESPN for ${nGame} game${nGame === 1 ? "" : "s"} · ${propNote}`;
+    const fdOn = fdActive(date);
+    const propNote = fdOn ? `FanDuel: ${Object.keys(fd[date].games).length} games, props for ${Object.keys(fd[date].props).length} players` : nProp ? `DraftKings props for ${nProp} players (via ESPN)` : ep && ep.loading ? "loading DraftKings player props…" : "no player prop lines posted for this date yet";
+    $("edgeInfo").innerHTML = fdOn ? propNote : `DraftKings game lines (ESPN) for ${nGame} game${nGame === 1 ? "" : "s"} · ${propNote}`;
     if (!es || es.date !== date || !es.done) { $("edgeBody").innerHTML = `<p class="dim">Simulating the games on ${fmtDay(date)} with blended stats… <span id="edgeProg">${es === slate ? $("todayProg").style.width || "" : Math.round(((es && es.prog) || 0) * 100) + "%"}</span></p>`; return; }
     const kind = $("edgeKind").value, minE = +$("edgeMin").value;
     let rows = edgeRows().filter((r) => (kind === "all" || (kind === "props") === (r.leg.type === "prop")) && r.ev >= minE);
