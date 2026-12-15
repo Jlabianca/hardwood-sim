@@ -788,16 +788,16 @@
       wireAdd($("propTable"));
       return;
     }
-    $("propTable").innerHTML = `<tr><th>Player</th><th>Team</th><th class="adv">Avg min</th><th>Projection</th><th class="adv">Median</th><th class="adv">10th–90th</th><th>Line</th><th class="simp">Model's pick</th><th class="adv">Over</th><th class="adv">Under</th><th class="adv">Fair over</th><th class="adv">Fair under</th><th>Parlay</th></tr>` +
+    $("propTable").innerHTML = `<tr><th>Player</th><th>Team</th><th class="adv">Avg min</th><th>Projection</th><th class="adv">Median</th><th class="adv">10th–90th</th><th>Line</th><th>${bookLabel()}</th><th class="simp">Model's pick</th><th class="adv">Over</th><th class="adv">Under</th><th class="adv">Fair over</th><th class="adv">Fair under</th><th>Parlay</th></tr>` +
       rows.map(({ p, d, m, min }) => {
         const key = p.id + "|" + k;
         const med = quant(d, 0.5);
-        const user = lines[key] != null;
-        const line = user ? lines[key] : Math.floor(m) + 0.5;
+        const user = lines[key] != null, bk = !user ? bookProp(p.id, k, $("dateSel").value) : null;
+        const line = user ? lines[key] : bk ? bk.line : Math.floor(m) + 0.5;
         const o = pOver(d, line), u = pUnder(d, line);
-        const oc = user && o >= 0.56 ? "edge-hi" : "", uc = user && u >= 0.56 ? "edge-lo" : "";
+        const oc = (user || bk) && o >= 0.56 ? "edge-hi" : "", uc = (user || bk) && u >= 0.56 ? "edge-lo" : "";
         return `<tr>${nameCell(p)}<td class="adv">${min.toFixed(1)}</td><td>${m.toFixed(1)}</td><td class="adv">${med}</td><td class="adv">${quant(d, 0.1)}–${quant(d, 0.9)}</td>
-          <td><input data-key="${key}" type="number" step="0.5" value="${line}"></td><td class="simp">${pickLabel(o, u)}</td>
+          <td><input data-key="${key}" type="number" step="0.5" value="${line}"></td><td>${bk ? `<span class="bookpx">O ${fmtAm(bk.o)} / U ${fmtAm(bk.u)}</span>` : `<span class="dim">${user ? "your line" : "not posted yet"}</span>`}</td><td class="simp">${pickLabel(o, u)}</td>
           <td class="adv ${oc}">${pct(o)}</td><td class="adv ${uc}">${pct(u)}</td><td class="adv">${american(o)}</td><td class="adv">${american(u)}</td>${addBtns(p.id, line, false)}</tr>`;
       }).join("");
     wireAdd($("propTable"));
@@ -2228,6 +2228,7 @@
   }
   function afterLines() { // new sportsbook lines arrived: refresh everything that judges a line
     if (slate && slate.done) { renderToday(); renderSlateProps(); }
+    if (projResult) renderProps();
     renderEdges();
     if (card) renderCard();
   }
@@ -2313,6 +2314,9 @@
     if (edgeLinesDate === date && fdActive(date)) edgeLines = out.games;
     renderFdBox(); afterLines();
   }
+  // while the page is open, look again for newly posted lines (DraftKings via ESPN every ~10 min; FanDuel on your
+  // reload setting), so players whose lines weren't up yet switch from their season average to the book's line
+  setInterval(() => { if (!model || document.hidden) return; const d = $("dateSel").value; loadEspnProps(d); loadFanDuel(d); }, 5 * 60e3);
   function renderFdBox(busy) {
     const el = $("fdBox"); if (!el) return;
     const date = $("dateSel").value, c = fd[date];
@@ -2344,7 +2348,7 @@
     return e && e.props[id] && e.props[id][k] ? e.props[id][k].yes : null;
   }
   function bookLabel(date) { return fdActive(date || $("dateSel").value) ? "FanDuel" : "DraftKings"; }
-  function propRows(id, k, date) {
+  function bookRows(id, k, date) {
     if (fdActive(date)) return (fd[date].props[id] && fd[date].props[id][k]) || [];
     const a = bookProps && bookProps.date === date && bookProps.props && bookProps.props[id] && bookProps.props[id][k] || [];
     const e = espnProps[date] && espnProps[date].props[id] && espnProps[date].props[id][k] || [];
@@ -2352,7 +2356,7 @@
   }
   /* One consensus line per player and stat: the line most books hang, with the best over and under price at it. */
   function bookProp(id, k, date) {
-    const rows = propRows(id, k, date), cnt = {};
+    const rows = bookRows(id, k, date), cnt = {};
     if (!rows.length) return null;
     for (const r of rows) cnt[r.line] = (cnt[r.line] || 0) + 1;
     const line = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || Math.abs(a - meanOf(rows.map((r) => r.line))) - Math.abs(b - meanOf(rows.map((r) => r.line))))[0];
@@ -3049,7 +3053,7 @@
       return `<div class="gcard lgame ${g.state} ${live.open[g.id] ? "wide" : ""}"><div class="top"><span class="teams"><span style="color:${col(A)}">${A}</span> ${g.state === "pre" ? "" : `<b>${g.as}</b>`} <span class="dim">@</span> ${g.state === "pre" ? "" : `<b>${g.hs}</b>`} <span style="color:${col(H)}">${H}</span></span><span class="when ${g.state === "in" ? "onair" : ""}">${g.state === "in" ? "● " : ""}${clockText(g)}</span></div>
         <div class="verdict">${wpTxt}${pace}</div>${bar}${sparkWP(g, P)}<div class="out">${pre}</div>
         ${g.state === "pre" ? "" : `<div class="acts"><button data-lbox="${g.id}">${live.open[g.id] ? "Hide box score" : "Box score vs. projections"}</button></div>`}
-        ${live.open[g.id] ? liveBox(g, P) : ""}</div>`;
+        ${live.open[g.id] ? liveBoxHtml(g, P) : ""}</div>`;
     }).join("");
     $("liveGames").querySelectorAll("button[data-lbox]").forEach((b) => (b.onclick = () => {
       const id = b.dataset.lbox; live.open[id] = !live.open[id];
@@ -3068,7 +3072,7 @@
     let pts = `0,${Y(p0).toFixed(1)}`; for (const [e, p] of h) pts += ` ${X(e).toFixed(1)},${Y(p).toFixed(1)}`;
     return `<svg class="lspark" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${Y(0.5)}" y2="${Y(0.5)}" stroke="#2a3a4c"/>${[720, 1440, 2160].map((q) => `<line x1="${X(q)}" x2="${X(q)}" y1="0" y2="${Hh}" stroke="#16212d"/>`).join("")}<polyline points="${pts}" fill="none" stroke="#e8eef5" stroke-width="1.4" vector-effect="non-scaling-stroke"/></svg><div class="lsparkl dim"><span>${g.away} on top</span><span>since you opened this page</span><span>${g.home} below</span></div>`;
   }
-  function liveBox(g, P) {
+  function liveBoxHtml(g, P) {
     const bx = live.box[g.id];
     if (!bx) return `<p class="dim">Loading box score…</p>`;
     return `<div class="lboxes">` + [g.away, g.home].map((t) => {
