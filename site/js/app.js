@@ -2240,7 +2240,7 @@
     ["player_steals", "stl", "Steals"], ["player_blocks", "blk", "Blocks"], ["player_double_double", "dd", "Double-double"]];
   let fdCfg = null; try { fdCfg = JSON.parse(localStorage.getItem("hw_fd") || "null"); } catch (e) {}
   const fd = {}; // date -> { at, games: { "A@H": {...} }, props: { id: { stat: [{book,line,o,u}], dd: {yes} } }, credits, err }
-  try { const c = JSON.parse(localStorage.getItem("hw_fd_cache") || "null"); if (c && c.date) fd[c.date] = c.data; } catch (e) {}
+  try { const c = JSON.parse(localStorage.getItem("hw_fd_cache") || "null"); if (c && c.date && c.v === 2) fd[c.date] = c.data; } catch (e) {} // v2: pre-game lines only
   const nameKey = (n) => String(n).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.'`]/g, "").replace(/\b(jr|sr|ii|iii|iv|v)\b/g, "").replace(/[^a-z]+/g, " ").trim();
   function fdActive(date) { return !!(fdCfg && fd[date] && !fd[date].err && (Object.keys(fd[date].props).length || Object.keys(fd[date].games).length)); }
   async function loadFanDuel(date, force) {
@@ -2265,12 +2265,15 @@
       const byNick = {}; for (const [ab, t] of Object.entries(model.teams)) byNick[nick(t.name)] = ab;
       const byName = new Proxy({}, { get: (_, n) => byNick[nick(n)] });
       const etDate = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-      const events = (await get("/events")).filter((e) => etDate(e.commence_time) === date && byName[e.home_team] && byName[e.away_team]);
+      // pre-game lines only: once a game tips off, The Odds API returns live in-game prices, which the model's
+      // pre-game projections can't be compared with
+      const notStarted = (e) => Date.parse(e.commence_time) > Date.now();
+      const events = (await get("/events")).filter((e) => etDate(e.commence_time) === date && notStarted(e) && byName[e.home_team] && byName[e.away_team]);
       if (events.length) {
         // game lines for the whole slate in one call
         const gl = await get("/odds", "regions=us&markets=h2h,spreads,totals&oddsFormat=american&bookmakers=fanduel");
         for (const e of gl) {
-          const A = byName[e.away_team], H = byName[e.home_team]; if (!A || !H || etDate(e.commence_time) !== date) continue;
+          const A = byName[e.away_team], H = byName[e.home_team]; if (!A || !H || etDate(e.commence_time) !== date || !notStarted(e)) continue;
           const bk = (e.bookmakers || []).find((b) => b.key === "fanduel"); if (!bk) continue;
           const L = { provider: "FanDuel" }, mk = (k) => (bk.markets || []).find((m) => m.key === k);
           const ml = mk("h2h"), sp = mk("spreads"), tot = mk("totals");
@@ -2301,8 +2304,12 @@
       }
     } catch (e) { out.err = e.message || String(e); }
     out.loading = false; out.at = Date.now();
+    if (!out.err && c && c.games) { // games that tipped off since the last load keep their pre-game lines
+      for (const [k, L] of Object.entries(c.games)) if (!out.games[k]) out.games[k] = L;
+      for (const [id, P] of Object.entries(c.props || {})) if (!out.props[id]) out.props[id] = P;
+    }
     fd[date] = out;
-    if (!out.err) try { localStorage.setItem("hw_fd_cache", JSON.stringify({ date, data: out })); } catch (e) {}
+    if (!out.err) try { localStorage.setItem("hw_fd_cache", JSON.stringify({ v: 2, date, data: out })); } catch (e) {}
     if (edgeLinesDate === date && fdActive(date)) edgeLines = out.games;
     renderFdBox(); afterLines();
   }
