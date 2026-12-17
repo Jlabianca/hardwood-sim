@@ -2614,6 +2614,8 @@
       <label>Odds <input id="beOdds" value="${fmtAm(b.odds)}" size="8"></label>
       <label>Stake $ <input id="beStake" value="${b.stake}" size="6"></label>
       <label>Game date <input id="beDate" type="date" value="${b.date}"></label>
+      <label title="Total the sportsbook paid back (stake included). Leave blank to use the odds.">Actual payout $ <input id="bePaid" value="${b.paid != null ? b.paid : ""}" size="8" placeholder="optional"></label>
+      ${hasVoidLeg(b) ? `<div class="st">A leg in this parlay was voided. The sportsbook pays it at new, lower odds: type those odds above (your bet slip shows them), or enter what it paid back in Actual payout.</div>` : ""}
       <div class="belegs">${b.legs.map((x, i) => `<div class="beleg"><span>${legText(x.leg, x.key)} <span class="dim">${x.key.replace("@", " @ ")}</span></span>
         ${hasLine(x.leg) ? `<label>line <input data-line="${i}" type="number" step="0.5" value="${x.leg.line}"></label>` : ""}
         <label>result <select data-res="${i}">${res(x.manual)}</select></label>${b.legs.length > 1 ? ` <button class="x" data-rm="${i}" title="remove this leg">×</button>` : ""}</div>`).join("")}</div>
@@ -2626,11 +2628,15 @@
     $("beSave").onclick = () => {
       const D = SGP.toDecimal($("beOdds").value), stake = parseFloat($("beStake").value), date = $("beDate").value;
       if (!D || !(stake > 0) || !/^\d{4}-\d\d-\d\d$/.test(date)) { toast("Check the odds (like -110 or +450), stake and date"); return; }
-      b.odds = D >= 2 ? Math.round((D - 1) * 100) : Math.round(-100 / (D - 1));
+      const oddsChanged = b.odds !== (D >= 2 ? Math.round((D - 1) * 100) : Math.round(-100 / (D - 1)));
       b.stake = stake; b.date = date;
+      const paid = $("bePaid").value.trim().replace(/[$,]/g, "");
+      if (paid === "") delete b.paid; else if (isFinite(+paid) && +paid >= 0) b.paid = +paid; else { toast("Actual payout should be a dollar amount, like 37.50"); return; }
+      b.odds = D >= 2 ? Math.round((D - 1) * 100) : Math.round(-100 / (D - 1));
       f.querySelectorAll("input[data-line]").forEach((inp) => { const v = parseFloat(inp.value); if (isFinite(v)) b.legs[+inp.dataset.line].leg.line = v; });
       f.querySelectorAll("select[data-res]").forEach((sel) => { const x = b.legs[+sel.dataset.res]; if (sel.value) x.manual = sel.value; else delete x.manual; });
       if (removed.size && removed.size < b.legs.length) b.legs = b.legs.filter((_, i) => !removed.has(i));
+      if (hasVoidLeg(b) && (oddsChanged || b.paid != null)) b.repriced = true; // you've accounted for the re-pricing
       b.updated = Date.now();
       saveBets(); f.style.display = "none"; renderBets(); toast("Bet updated");
     };
@@ -2744,7 +2750,9 @@
     if (!live_.length) return gs.includes("V") && !gs.includes("P") ? "V" : "P";
     return "W";
   }
-  const profitOf = (b, r) => (r === "W" ? b.stake * (decOf(b.odds) - 1) : r === "L" ? -b.stake : 0);
+  // profit; when you've entered what the sportsbook actually paid back (e.g. a parlay re-priced after a void), use that
+  const profitOf = (b, r) => (r === "L" ? -b.stake : b.paid != null && r ? b.paid - b.stake : r === "W" ? b.stake * (decOf(b.odds) - 1) : 0);
+  const hasVoidLeg = (b) => b.legs.length > 1 && b.legs.some((x) => legGrade(x, b.date) === "V");
   const catOf = (b) => {
     if (b.legs.length > 1) return b.legs.length === 2 ? "Parlays: 2 legs" : "Parlays: 3+ legs";
     const l = b.legs[0].leg;
@@ -2781,9 +2789,9 @@
     const lbl = { W: `<span class="lchip win">WON</span>`, L: `<span class="lchip lose">LOST</span>`, P: `<span class="lchip">PUSH</span>`, V: `<span class="lchip">VOID</span>` };
     $("betList").innerHTML = !bets.length ? `<p class="dim">No bets logged yet. Use “Log bet” on the Edges tab, or “Log this bet” under your parlay slip, after you place a bet. Results grade themselves from the box scores.</p>` :
       `<h3 class="sec">Your bets</h3><div class="ltable"><table><tr><th>Date</th><th>Bet</th><th>Odds</th><th>Stake</th><th class="adv">Model</th><th>Result</th><th>Profit</th><th></th></tr>` + graded.map(({ b, r }) => `<tr><td>${fmtDay(b.date)}</td>
-        <td>${b.legs.map((x) => { const g = legGrade(x, b.date), seen = legSeen.get(x); return `${legText(x.leg, x.key)} <span class="dim">${x.key.replace("@", " @ ")}</span>${b.legs.length > 1 && g ? ` ${lbl[g]}` : ""}${seen && !x.manual ? ` <span class="dim">(${seen})</span>` : ""}${x.manual ? ` <span class="dim">(set by you)</span>` : ""}`; }).join("<br>")}</td>
+        <td>${b.legs.map((x) => { const g = legGrade(x, b.date), seen = g === "V" && x.leg.type === "prop" ? "didn't play" : legSeen.get(x); return `${legText(x.leg, x.key)} <span class="dim">${x.key.replace("@", " @ ")}</span>${b.legs.length > 1 && g ? ` ${lbl[g]}` : ""}${seen && !x.manual ? ` <span class="dim">(${seen})</span>` : ""}${x.manual ? ` <span class="dim">(set by you)</span>` : ""}`; }).join("<br>")}</td>
         <td>${fmtAm(b.odds)}</td><td>$${b.stake}</td><td class="adv">${b.modelP != null ? pct(b.modelP) : "–"}</td>
-        <td>${r ? lbl[r] : `<span class="dim">open</span>`}${b.manual ? ` <span class="dim">(set by you)</span>` : ""}</td><td>${r ? money(profitOf(b, r)) : ""}</td>
+        <td>${r ? lbl[r] : `<span class="dim">open</span>`}${b.manual ? ` <span class="dim">(set by you)</span>` : ""}${hasVoidLeg(b) && r !== "L" && b.paid == null && !b.repriced ? `<div class="st">⚠ a leg was voided, so the sportsbook re-priced this parlay: use Edit to enter the new odds or what it paid</div>` : ""}</td><td>${r ? money(profitOf(b, r)) : ""}${b.paid != null && r && r !== "L" ? `<div class="dim">paid $${b.paid.toFixed(2)}</div>` : ""}</td>
         <td class="acts"><select data-set="${b.id}" title="Set the result yourself"><option value="">auto</option>${["W", "L", "P", "V"].map((v) => `<option value="${v}" ${b.manual === v ? "selected" : ""}>${{ W: "won", L: "lost", P: "push", V: "void" }[v]}</option>`).join("")}</select> <button data-edit="${b.id}" title="Edit odds, stake, date, lines or a leg's result">Edit</button> <button class="x" data-del="${b.id}" title="delete">×</button></td></tr>`).join("") + `</table></div>`;
     $("betList").querySelectorAll("select[data-set]").forEach((s) => (s.onchange = () => { const b = bets.find((x) => x.id === s.dataset.set); b.manual = s.value || undefined; b.updated = Date.now(); saveBets(); renderBets(); }));
     $("betList").querySelectorAll("button[data-edit]").forEach((x) => (x.onclick = () => editBet(x.dataset.edit)));
