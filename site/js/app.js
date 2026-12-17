@@ -2606,6 +2606,35 @@
   }
   if (sync) setTimeout(syncNow, 1500); // pull other devices' bets when the page opens
   document.addEventListener("visibilitychange", () => { if (!document.hidden && sync) syncNow(); });
+  function editBet(id) {
+    const b = bets.find((x) => x.id === id); if (!b) return;
+    const f = $("betForm"), hasLine = (l) => l.line != null && !(l.type === "prop" && (l.stat === "dd" || l.stat === "td")) && l.type !== "ml";
+    const res = (v) => `<option value="">auto</option>${["W", "L", "P", "V"].map((r) => `<option value="${r}" ${v === r ? "selected" : ""}>${{ W: "won", L: "lost", P: "push", V: "void" }[r]}</option>`).join("")}`;
+    f.innerHTML = `<div class="card betform"><b>Edit bet</b>
+      <label>Odds <input id="beOdds" value="${fmtAm(b.odds)}" size="8"></label>
+      <label>Stake $ <input id="beStake" value="${b.stake}" size="6"></label>
+      <label>Game date <input id="beDate" type="date" value="${b.date}"></label>
+      <div class="belegs">${b.legs.map((x, i) => `<div class="beleg"><span>${legText(x.leg, x.key)} <span class="dim">${x.key.replace("@", " @ ")}</span></span>
+        ${hasLine(x.leg) ? `<label>line <input data-line="${i}" type="number" step="0.5" value="${x.leg.line}"></label>` : ""}
+        <label>result <select data-res="${i}">${res(x.manual)}</select></label>${b.legs.length > 1 ? ` <button class="x" data-rm="${i}" title="remove this leg">×</button>` : ""}</div>`).join("")}</div>
+      <div class="dim">Leave results on "auto" to let the box scores decide. A leg set by you overrides the box score; the whole bet's result menu in the list still overrides everything.</div>
+      <button id="beSave" class="primary">Save</button> <button id="beCancel">Cancel</button></div>`;
+    f.style.display = "block";
+    const removed = new Set();
+    f.querySelectorAll("button[data-rm]").forEach((x) => (x.onclick = () => { removed.add(+x.dataset.rm); x.closest(".beleg").style.opacity = 0.35; x.disabled = true; }));
+    $("beCancel").onclick = () => { f.style.display = "none"; };
+    $("beSave").onclick = () => {
+      const D = SGP.toDecimal($("beOdds").value), stake = parseFloat($("beStake").value), date = $("beDate").value;
+      if (!D || !(stake > 0) || !/^\d{4}-\d\d-\d\d$/.test(date)) { toast("Check the odds (like -110 or +450), stake and date"); return; }
+      b.odds = D >= 2 ? Math.round((D - 1) * 100) : Math.round(-100 / (D - 1));
+      b.stake = stake; b.date = date;
+      f.querySelectorAll("input[data-line]").forEach((inp) => { const v = parseFloat(inp.value); if (isFinite(v)) b.legs[+inp.dataset.line].leg.line = v; });
+      f.querySelectorAll("select[data-res]").forEach((sel) => { const x = b.legs[+sel.dataset.res]; if (sel.value) x.manual = sel.value; else delete x.manual; });
+      if (removed.size && removed.size < b.legs.length) b.legs = b.legs.filter((_, i) => !removed.has(i));
+      b.updated = Date.now();
+      saveBets(); f.style.display = "none"; renderBets(); toast("Bet updated");
+    };
+  }
   function openBetForm(legs, am, modelP, date) {
     const f = $("betForm");
     f.innerHTML = `<div class="card betform"><b>Log this bet</b><div class="dim">${legs.map((x) => legText(x.leg, x.key)).join(" + ")}</div>
@@ -2679,6 +2708,7 @@
     else { const lg = live.day === date && live.games.find((y) => y.away === A && y.home === H && y.state === "post"); if (!lg) return null; hs = lg.hs; as = lg.as; g = lg; }
     const cmp = (v, line, over) => (v === line ? "P" : (v > line) === over ? "W" : "L");
     const m = hs - as, t = hs + as;
+    legSeen.set(x, `final ${A} ${as}–${hs} ${H}`);
     if (l.type === "ml") return (l.side === "home" ? m : -m) > 0 ? "W" : "L";
     if (l.type === "spread") return cmp((l.side === "home" ? m : -m) + l.line, 0, true);
     if (l.type === "total") return cmp(t, l.line, l.side === "o");
@@ -2699,12 +2729,15 @@
       return teamPlayed ? "V" : null;
     } else return null;
     const v = liveStat(row, l.stat);
+    legSeen.set(x, l.stat === "dd" || l.stat === "td" ? (v ? "got it" : "didn't") : `had ${v}`);
     if (l.stat === "dd" || l.stat === "td") return (v === 1) === (l.side !== "u") ? "W" : "L";
     return cmp(v, l.line, l.side === "o");
   }
+  const legSeen = new WeakMap(); // leg -> what the grader compared against ("had 24", "final 110-101")
+  const legGrade = (x, date) => x.manual || gradeLeg(x, date);
   function gradeBet(b) {
     if (b.manual) return b.manual;
-    const gs = b.legs.map((x) => gradeLeg(x, b.date));
+    const gs = b.legs.map((x) => legGrade(x, b.date));
     if (gs.includes("L")) return "L";
     if (gs.includes(null)) return null;
     const live_ = gs.filter((x) => x !== "P" && x !== "V");
@@ -2748,11 +2781,12 @@
     const lbl = { W: `<span class="lchip win">WON</span>`, L: `<span class="lchip lose">LOST</span>`, P: `<span class="lchip">PUSH</span>`, V: `<span class="lchip">VOID</span>` };
     $("betList").innerHTML = !bets.length ? `<p class="dim">No bets logged yet. Use “Log bet” on the Edges tab, or “Log this bet” under your parlay slip, after you place a bet. Results grade themselves from the box scores.</p>` :
       `<h3 class="sec">Your bets</h3><div class="ltable"><table><tr><th>Date</th><th>Bet</th><th>Odds</th><th>Stake</th><th class="adv">Model</th><th>Result</th><th>Profit</th><th></th></tr>` + graded.map(({ b, r }) => `<tr><td>${fmtDay(b.date)}</td>
-        <td>${b.legs.map((x) => `${legText(x.leg, x.key)} <span class="dim">${x.key.replace("@", " @ ")}</span>${b.legs.length > 1 ? ` ${((g) => (g ? lbl[g] : ""))(gradeLeg(x, b.date))}` : ""}`).join("<br>")}</td>
+        <td>${b.legs.map((x) => { const g = legGrade(x, b.date), seen = legSeen.get(x); return `${legText(x.leg, x.key)} <span class="dim">${x.key.replace("@", " @ ")}</span>${b.legs.length > 1 && g ? ` ${lbl[g]}` : ""}${seen && !x.manual ? ` <span class="dim">(${seen})</span>` : ""}${x.manual ? ` <span class="dim">(set by you)</span>` : ""}`; }).join("<br>")}</td>
         <td>${fmtAm(b.odds)}</td><td>$${b.stake}</td><td class="adv">${b.modelP != null ? pct(b.modelP) : "–"}</td>
         <td>${r ? lbl[r] : `<span class="dim">open</span>`}${b.manual ? ` <span class="dim">(set by you)</span>` : ""}</td><td>${r ? money(profitOf(b, r)) : ""}</td>
-        <td class="acts"><select data-set="${b.id}" title="Set the result yourself"><option value="">auto</option>${["W", "L", "P", "V"].map((v) => `<option value="${v}" ${b.manual === v ? "selected" : ""}>${{ W: "won", L: "lost", P: "push", V: "void" }[v]}</option>`).join("")}</select> <button class="x" data-del="${b.id}" title="delete">×</button></td></tr>`).join("") + `</table></div>`;
+        <td class="acts"><select data-set="${b.id}" title="Set the result yourself"><option value="">auto</option>${["W", "L", "P", "V"].map((v) => `<option value="${v}" ${b.manual === v ? "selected" : ""}>${{ W: "won", L: "lost", P: "push", V: "void" }[v]}</option>`).join("")}</select> <button data-edit="${b.id}" title="Edit odds, stake, date, lines or a leg's result">Edit</button> <button class="x" data-del="${b.id}" title="delete">×</button></td></tr>`).join("") + `</table></div>`;
     $("betList").querySelectorAll("select[data-set]").forEach((s) => (s.onchange = () => { const b = bets.find((x) => x.id === s.dataset.set); b.manual = s.value || undefined; b.updated = Date.now(); saveBets(); renderBets(); }));
+    $("betList").querySelectorAll("button[data-edit]").forEach((x) => (x.onclick = () => editBet(x.dataset.edit)));
     $("betList").querySelectorAll("button[data-del]").forEach((x) => (x.onclick = () => { if (!confirmDel(x)) return; betsDeleted[x.dataset.del] = Date.now(); bets = bets.filter((b) => b.id !== x.dataset.del); saveBets(); renderBets(); }));
   }
   function confirmDel(btn) { // two clicks to delete, no pop-up
