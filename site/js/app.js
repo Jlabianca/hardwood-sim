@@ -702,6 +702,7 @@
   const num = (v) => (v === "" || v == null || isNaN(+v) ? null : +v);
 
   function renderProjections() {
+    setTimeout(renderGamePicks, 0);
     const r = projResult, n = r.n, A = cur.away, H = cur.home;
     const margin = Array.from(r.home, (h, i) => h - r.away[i]);
     const total = Array.from(r.home, (h, i) => h + r.away[i]);
@@ -1178,7 +1179,7 @@
     $("pcLine").onchange = () => {
       if ($("pcLine").value === "") delete lines[key]; else lines[key] = +$("pcLine").value;
       renderCard();
-      if (projResult) renderProps();
+      if (projResult) { renderProps(); renderGamePicks(); }
       if (slate) renderSlateProps();
     };
     if (card.key) {
@@ -1630,6 +1631,92 @@
     const pro = rs.pro.slice(0, 3), con = rs.con.slice(0, 1);
     if (!pro.length && !con.length) return `<span class="dim">No single big factor — it's his usual role against this opponent.</span>`;
     return (pro.length ? `Why: ${pro.join("; ")}.` : "") + (con.length ? ` <span class="dim">Watch out: ${con[0]}.</span>` : "");
+  }
+
+  // ---------------- model picks for one game ----------------
+  /* The model's 3 best plays in a game: each player's best stat against the sportsbook line (or his season average),
+     ranked by value at the book's price when there is one (else vs. a standard -110), at most 2 per team. */
+  function gamePicks(g, res, opts, date, n) {
+    const all = [];
+    for (const p of Object.values(res.players)) {
+      if (meanOf(p.d.min) < 20) continue;
+      let best = null;
+      for (const k of PLAY_STATS) {
+        const lf = lineFor(p.id, k, date); if (!lf) continue;
+        const line = lf.line, user = lf.src !== "avg";
+        if (line < 1.5 || (!user && meanOf(p.d[k]) < PLAY_MIN[k])) continue;
+        const o = pOver(p.d[k], line), u = pUnder(p.d[k], line);
+        const am = (side) => (lf.book ? (side === "o" ? lf.book.o : lf.book.u) : null) ?? -110;
+        const ev = (pr, side) => pr * (decOf(am(side)) - 1) - (1 - pr);
+        const side = ev(o, "o") >= ev(u, "u") ? "o" : "u", pr = side === "o" ? o : u;
+        const cand = { x: { g, res, opts }, p, k, line, user, src: lf.src, book: lf.book, side, pr, o, u, ev: ev(pr, side), price: lf.book ? am(side) : null };
+        if (!best || cand.ev > best.ev) best = cand;
+      }
+      if (best && best.pr >= 0.55) all.push(best);
+    }
+    all.sort((a, b) => b.ev - a.ev);
+    const perTeam = {}, pick = [];
+    for (const pl of all) { if ((perTeam[pl.p.team] = (perTeam[pl.p.team] || 0) + 1) <= 2) pick.push(pl); if (pick.length >= (n || 3)) break; }
+    return pick;
+  }
+  const gradeOf = (p) => (p >= 0.72 ? "A+" : p >= 0.66 ? "A" : p >= 0.62 ? "A-" : p >= 0.59 ? "B+" : p >= 0.56 ? "B" : "C");
+  function pickCardBig(pl) {
+    const g = pl.x.g, P = pl.p, home = P.team === g.home, opp = home ? g.away : g.home, key = `${g.away}@${g.home}`;
+    const S = STAT_LBL[pl.k], over = pl.side === "o", proj = meanOf(pl.p.d[pl.k]);
+    const L10 = (((logs && logs.players && logs.players[P.id]) || []).filter((r) => !r[19])).slice(-10);
+    const vals = L10.map((r) => logVal(r, pl.k)), hitN = vals.filter((v) => (over ? v > pl.line : v < pl.line)).length, avg10 = vals.length ? meanOf(vals) : null;
+    const rs = reasonsFor(P.id, pl.k, pl.side, { g, res: pl.x.res, rest: pl.x.opts && pl.x.opts.rest }, pl.line);
+    const summary = vals.length >= 6 && hitN >= Math.ceil(vals.length * 0.6)
+      ? `He's been ${over ? "over" : "under"} this number in ${hitN} of his last ${vals.length} and averaged ${avg10.toFixed(1)} across them.`
+      : `The model projects ${proj.toFixed(1)}, ${Math.abs(proj - pl.line).toFixed(1)} ${proj > pl.line ? "above" : "below"} the line${rs.pro[0] ? ` — ${rs.pro[0]}` : ""}.`;
+    // last-10 bar chart with the line
+    const W = 300, H = 110, maxV = Math.max(pl.line * 1.6, ...vals, 1), bw = W / Math.max(10, vals.length);
+    const y = (v) => H - 14 - (v / maxV) * (H - 26), ly = y(pl.line);
+    const bars = vals.map((v, i) => { const hit = over ? v > pl.line : v < pl.line, x0 = i * bw + 3;
+      return `<rect x="${x0}" y="${y(v)}" width="${bw - 6}" height="${Math.max(1, H - 14 - y(v))}" rx="2" fill="${hit ? "var(--good)" : "#46505c"}"/><text x="${x0 + (bw - 6) / 2}" y="${H - 3}" text-anchor="middle" class="mpv">${v}</text>`; }).join("");
+    const chart = vals.length ? `<svg viewBox="0 0 ${W} ${H}" class="mpchart">${bars}<line x1="0" x2="${W}" y1="${ly}" y2="${ly}" stroke="#e8c547" stroke-dasharray="4 3"/></svg><div class="dim mpcap">- - - tonight's line, ${pl.line}. Newest on the right.</div>` : `<p class="dim">No games yet this season.</p>`;
+    // matchup
+    let match = "";
+    if (model.dvp && model.dvp.stats.includes(pl.k === "pra" ? "pts" : pl.k)) {
+      const st = pl.k === "pra" ? "pts" : pl.k, T = model.dvp.windows.season.teams[opp] && model.dvp.windows.season.teams[opp][P.pos], lg = model.dvp.windows.season.league[P.pos];
+      if (T && T.rank[st]) {
+        const r = T.rank[st], fewest = 31 - r, posName = { G: "guards", F: "forwards", C: "centers" }[P.pos] || "his position";
+        match = `<div class="mpmatch"><span class="mprank">${r <= 15 ? `${r}${ordSuf(r)}` : `${fewest}${ordSuf(fewest)}`}</span><span>${r <= 15 ? "most" : "fewest"} ${STAT_LBL[st]} allowed<br><span class="dim">${opp} allow ${T[st].toFixed(1)} ${STAT_LBL[st]} a game to ${posName}; league average ${lg[st].toFixed(1)}.</span></span></div>`;
+      }
+    }
+    // best price and alt lines: the book's line, then nearby lines with the model's chance and fair price
+    const bk = bookLabel(g.date), alts = ((espnProps[g.date] && espnProps[g.date].props[P.id] && espnProps[g.date].props[P.id].alt) || {})[pl.k] || [];
+    const lineRow = (ln, side) => {
+      const pr = side === "o" ? pOver(pl.p.d[pl.k], ln) : pUnder(pl.p.d[pl.k], ln);
+      const isMain = ln === pl.line, bookAm = isMain ? pl.price : side === "o" && bk === "DraftKings" ? (alts.find((a) => a.line === ln) || {}).o : null;
+      const hits = vals.filter((v) => (side === "o" ? v > ln : v < ln)).length;
+      return `<tr class="${isMain ? "main" : ""}"><td>${side === "o" ? "Over" : "Under"} ${ln}<div class="dim">${hits} of last ${vals.length}</div></td><td>${pct(pr)}<div class="dim">fair ${american(pr)}</div></td><td>${bookAm != null ? `<b>${fmtAm(bookAm)}</b><div class="dim">${isMain && pl.src === "book" ? bk : isMain ? "no book line" : bk}</div>` : `<span class="dim">–</span>`}</td></tr>`;
+    };
+    const step = pl.k === "fg3m" || pl.k === "ast" || pl.k === "reb" ? 1 : pl.k === "pra" ? 3 : 2;
+    const rungs = [0, 1, 2, 3].map((i) => +(pl.line + (over ? -1 : 1) * i * step).toFixed(1)).filter((ln) => ln > 0);
+    const tc = col(P.team), light = (() => { const m_ = String(tc).match(/\d+/g); if (!m_ || m_.length < 3) return false; const [r, g_, b_] = m_.map(Number); return 0.299 * r + 0.587 * g_ + 0.114 * b_ > 160; })(); // team colors come as rgb()
+    return `<div class="mpick ${light ? "lighthead" : ""}" style="--tc:${tc}">
+      <div class="mphead"><div class="mpname"><span class="pl" data-pid="${P.id}" data-stat="${pl.k}" data-key="${key}">${P.name}</span></div><div class="mpsub">${P.team} ${home ? "vs" : "@"} ${opp} · ${g.start ? tipTime(g.start) : ""}</div></div>
+      <div class="mpbody">
+        <div class="mpbet"><span>${over ? "Over" : "Under"} ${pl.line}</span> ${S}</div>
+        <p class="mpsum">${summary}</p>
+        <div class="mptiles"><div><b>${proj.toFixed(1)}</b><span>Projected</span></div><div><b>${Math.round(pl.pr * 100)}%</b><span>Model probability</span></div><div><b>${gradeOf(pl.pr)}</b><span>Grade</span></div></div>
+        <h5>Last ${vals.length} games <span class="${hitN >= vals.length / 2 ? "edge-hi" : "dim"}">${hitN} of ${vals.length} ${over ? "over" : "under"}</span></h5>${chart}
+        ${match ? `<h5>The matchup</h5>${match}` : ""}
+        <h5>Best price &amp; alt lines</h5><table class="mpalts"><tr><th></th><th>Model</th><th>Book</th></tr>${rungs.map((ln) => lineRow(ln, pl.side)).join("")}</table>
+        ${pl.price != null ? `<div class="mpev">${priceVsFair(pl.price, pl.pr)}</div>` : `<div class="dim mpev">No ${bk} line posted yet — this uses his season average.</div>`}
+        <div class="acts"><button class="add" data-tk="${key}" data-tid="${P.id}" data-ts="${pl.k}" data-tside="${pl.side}" data-tl="${pl.line}">+ Parlay</button></div>
+      </div></div>`;
+  }
+  const ordSuf = (n) => (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+  function renderGamePicks() {
+    const el = $("gamePicks"); if (!el || !projResult) return;
+    const date = $("dateSel").value, g = model.schedule.find((x) => x.date === date && x.away === cur.away && x.home === cur.home) || { away: cur.away, home: cur.home, date };
+    if (!logs) loadLogs().then(renderGamePicks);
+    const picks = gamePicks(g, projResult, simOpts({}), date, 3);
+    el.innerHTML = picks.length ? `<h3 class="sec">Model picks <span class="dim">· the 3 best plays in this game, vs. the ${bookLabel(date)} line (or the player's season average)</span></h3><div class="mpicks">${picks.map(pickCardBig).join("")}</div>`
+      : `<h3 class="sec">Model picks</h3><p class="dim">No strong leans in this game — the model sees these players right around their lines.</p>`;
+    el.querySelectorAll("button.add[data-tk]").forEach((b) => (b.onclick = () => addLeg(b.dataset.tk, { type: "prop", id: b.dataset.tid, stat: b.dataset.ts, side: b.dataset.tside, line: +b.dataset.tl })));
   }
 
   // ---------------- today ----------------
@@ -2204,6 +2291,7 @@
         }
         for (const [aid, types] of Object.entries(by)) {
           const P = (out.props[aid] = out.props[aid] || {});
+          for (const [k, t] of Object.entries(ESPN_MILESTONE)) for (const r of types[t] || []) if (r.line != null && r.price != null) ((P.alt = P.alt || {})[k] = P.alt[k] || []).push({ line: r.line - 0.5, o: r.price });
           for (const [t, rows] of Object.entries(types)) {
             if (t === "To Record a Double Double" && rows[0]) P.dd = { yes: rows[0].price };
             if (t === "To Record a Triple Double" && rows[0]) P.td = { yes: rows[0].price };
