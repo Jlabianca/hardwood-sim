@@ -38,7 +38,7 @@ for (let k = 0; k < dates.length; k++) {
     const ids = [...model.teams[g.home].players, ...model.teams[g.away].players].map((p) => p.id);
     const out = ids.filter((id) => !g.players[id] || g.players[id].min <= 0);
     const rest = NOREST ? undefined : { away: restCat(model, g.away, g.date), home: restCat(model, g.home, g.date) };
-    const agg = Sim.simulateMany(model, { away: g.away, home: g.home, out, rest, seed: 7 }, N);
+    const agg = Sim.simulateMany(model, { away: g.away, home: g.home, out, rest, seed: 7, basis: process.env.BASIS || model.default_basis || "blend" }, N);
     const margin = Array.from(agg.home, (h, i) => h - agg.away[i]);
     const total = Array.from(agg.home, (h, i) => h + agg.away[i]);
     rows.push({ g, mMargin: mean(margin), mTotal: mean(total), pHome: agg.wins.home / N });

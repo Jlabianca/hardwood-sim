@@ -666,6 +666,7 @@
     $("runInfo").textContent = `simulating ${n.toLocaleString()} games…`;
     const t0 = performance.now();
     const finish = (res) => {
+      calRes(res);
       projResult = res; projStale = false; $("btnRun").disabled = false; $("prog").style.width = "100%";
       $("runInfo").textContent = `${res.n.toLocaleString()} games in ${((performance.now() - t0) / 1000).toFixed(1)}s`;
       renderProjections();
@@ -689,16 +690,38 @@
   }
   const quant = (arr, q) => arr[Math.min(arr.length - 1, Math.floor(q * arr.length))];
   const meanOf = (arr) => { let s = 0; for (const x of arr) s += x; return s / arr.length; };
-  function pOver(sorted, line) { // P(x > line)
+  function rawOver(sorted, line) { // P(x > line), straight from the simulations
     let lo = 0, hi = sorted.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] <= line) lo = m + 1; else hi = m; }
     return (sorted.length - lo) / sorted.length;
   }
-  function pUnder(sorted, line) { // P(x < line)
+  function rawUnder(sorted, line) { // P(x < line)
     let lo = 0, hi = sorted.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] < line) lo = m + 1; else hi = m; }
     return lo / sorted.length;
   }
+  /* Prop calibration. Graded against real results, the sim's player props lean too hard: when it said ~72% they hit
+     ~66%. The nightly tracker fits a factor per stat (model.league.prop_cal, e.g. pts 0.73) and the chance of the
+     side it likes is pulled toward 50% in log-odds: p' = 1 / (1 + ((1-p)/p)^B). Pushes stay as simulated. A stat
+     with no factor (steals, blocks, double-doubles, game lines) is left alone. */
+  const calOf = new WeakMap();
+  const PROP_CAL_COMBO = { pr: ["pts", "reb"], pa: ["pts", "ast"], ra: ["reb", "ast"] };
+  function calRes(res) {
+    const C = (model && model.league && model.league.prop_cal) || null;
+    if (!C || !res || !res.players) return res;
+    res.propCal = C; // the parlay pricer (sgp.js) applies the same factors per leg
+    const B = (k) => C[k] != null ? C[k] : PROP_CAL_COMBO[k] ? (C.pra != null ? C.pra : PROP_CAL_COMBO[k].reduce((a, x) => a + (C[x] || 1), 0) / 2) : null;
+    for (const p of Object.values(res.players)) for (const k in p.d) { const b = B(k); if (b != null && b !== 1) calOf.set(p.d[k], b); }
+    return res;
+  }
+  function calPair(sorted, o, u) {
+    const b = calOf.get(sorted), t = o + u;
+    if (!b || t <= 0 || o <= 0 || u <= 0) return [o, u];
+    const s = o / t, s2 = 1 / (1 + Math.pow((1 - s) / s, b));
+    return [s2 * t, (1 - s2) * t];
+  }
+  const pOver = (sorted, line) => calPair(sorted, rawOver(sorted, line), rawUnder(sorted, line))[0];
+  const pUnder = (sorted, line) => calPair(sorted, rawOver(sorted, line), rawUnder(sorted, line))[1];
   const num = (v) => (v === "" || v == null || isNaN(+v) ? null : +v);
 
   function renderProjections() {
@@ -1311,6 +1334,9 @@
         <h3 class="sec" style="margin-top:16px">Are the model's leans worth anything? <span class="dim">· the "line" here is the player's season average before the game, rounded to x.5, a stand-in for a book line · when the model leaned one way by this much, how often was it right</span></h3>
         <div class="scrollx"><table class="props"><tr><th>Stat</th><th>Model's lean</th><th>Picks</th><th>Model said</th><th>Hit</th></tr>${bucketRows}</table></div>
         <p class="dim" style="font-size:12px">Green = hit more often than the model said (with 30+ picks), red = noticeably less. At −110 you need 52.4% to break even. Real sportsbook lines are sharper than season averages, so these hit rates are an upper bound on what you'd see against a book.</p>
+        ${T.prop_cal && Object.keys(T.prop_cal).length ? `<h3 class="sec" style="margin-top:16px">Prop calibration <span class="dim">· refit every morning from the graded games above and applied to every prop chance on the site (Edges, picks, player cards, parlays)</span></h3>
+        <div class="scrollx"><table class="props"><tr><th>Stat</th><th>Factor</th><th>Strong leans (65%+) before</th><th>After</th></tr>${Object.entries(T.prop_cal).map(([k, c]) => `<tr><td>${SL[k]}</td><td>${c.B.toFixed(2)}${c.B >= 0.97 ? ' <span class="dim">(no change needed)</span>' : ""}</td><td>${c.before ? `said ${p1(c.before.said)} · hit ${p1(c.before.hit)} <span class="dim">(${c.before.n})</span>` : "–"}</td><td>${c.after ? `said ${p1(c.after.said)} · hit ${p1(c.after.hit)} <span class="dim">(${c.after.n})</span>` : "–"}</td></tr>`).join("")}</table></div>
+        <p class="dim" style="font-size:12px">A factor under 1 means the raw simulations leaned too hard and the site pulls those chances toward 50%. The "Are the model's leans worth anything?" table above grades the raw simulations, before this correction.</p>` : ""}
         <h3 class="sec" style="margin-top:16px">By day</h3>
         <div class="scrollx"><table class="props"><tr><th>Date</th><th>Games</th><th>Winners</th><th>Brier</th><th>Margin miss</th><th>Total miss</th><th>Points miss</th></tr>${dayRows}</table></div>`;
     };
@@ -1655,9 +1681,14 @@
       if (best && best.pr >= 0.55) all.push(best);
     }
     all.sort((a, b) => b.ev - a.ev);
-    const perTeam = {}, pick = [];
-    for (const pl of all) { if ((perTeam[pl.p.team] = (perTeam[pl.p.team] || 0) + 1) <= 2) pick.push(pl); if (pick.length >= (n || 3)) break; }
-    return pick;
+    // at most 2 per team, and different stats first (one stat type shouldn't fill the whole list)
+    const N = n || 3, perTeam = {}, stats = new Set(), pick = [];
+    for (const pass of [true, false]) for (const pl of all) {
+      if (pick.length >= N) break;
+      if (pick.includes(pl) || (perTeam[pl.p.team] || 0) >= 2 || (pass && stats.has(pl.k))) continue;
+      pick.push(pl); perTeam[pl.p.team] = (perTeam[pl.p.team] || 0) + 1; stats.add(pl.k);
+    }
+    return pick.sort((a, b) => b.ev - a.ev);
   }
   const gradeOf = (p) => (p >= 0.72 ? "A+" : p >= 0.66 ? "A" : p >= 0.62 ? "A-" : p >= 0.59 ? "B+" : p >= 0.56 ? "B" : "C");
   function pickCardBig(pl) {
@@ -1945,7 +1976,7 @@
       renderLive();
       renderEdges();
     };
-    const store = (g, opts, res) => { if (slate === run) { run.games.push({ g, opts, res }); if (activeTab() === "today") renderToday(); if (activeTab() === "live") renderLive(); } };
+    const store = (g, opts, res) => { calRes(res); if (slate === run) { run.games.push({ g, opts, res }); if (activeTab() === "today") renderToday(); if (activeTab() === "live") renderLive(); } };
     const next = () => {
       if (slate !== run) return; // a newer run started
       if (k >= games.length) return finish();
@@ -2548,7 +2579,7 @@
       if (edgeSlate !== run) return;
       if (k >= games.length) { run.done = true; renderEdges(); return; }
       const g = games[k], opts = Object.assign(slateOpts(g), { basis: EDGE_BASIS });
-      const store = (res) => { if (edgeSlate === run) { run.games.push({ g, opts, res }); k++; run.prog = k / games.length; next(); } };
+      const store = (res) => { calRes(res); if (edgeSlate === run) { run.games.push({ g, opts, res }); k++; run.prog = k / games.length; next(); } };
       try {
         if (!edgeWorker) { edgeWorker = new Worker("js/worker.js" + VQ); edgeWorker.postMessage({ model }); }
         edgeWorker.onmessage = (e) => {

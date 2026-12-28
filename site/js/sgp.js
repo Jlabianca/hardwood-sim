@@ -51,13 +51,19 @@
     return out;
   }
 
+  const CAL_COMBO = { pr: ["pts", "reb"], pa: ["pts", "ast"], ra: ["reb", "ast"] };
+  function calB(C, k) { return C[k] != null ? C[k] : CAL_COMBO[k] ? (C.pra != null ? C.pra : (C[CAL_COMBO[k][0]] + C[CAL_COMBO[k][1]]) / 2 || null) : null; }
+
   /* Price a set of legs: each leg alone, all together in the same game, and as if they were independent. */
   function evaluate(legs, r) {
     const n = r.n, outs = legs.map((l) => legOutcome(l, r));
-    const each = outs.map((o) => {
+    const each = outs.map((o, j) => {
       let w = 0, p = 0;
       for (let i = 0; i < n; i++) { if (o[i] === 1) w++; else if (o[i] === 0) p++; }
-      return { p: w / n, push: p / n };
+      // prop calibration (see calRes in app.js): pull the leg's win chance toward 50% in log-odds
+      const b = legs[j].type === "prop" && r.propCal ? calB(r.propCal, legs[j].stat) : null, l = n - w - p;
+      if (b && b !== 1 && w > 0 && l > 0) { const s = w / (w + l), s2 = 1 / (1 + Math.pow((1 - s) / s, b)); return { p: (s2 * (w + l)) / n, push: p / n, raw: w / n }; }
+      return { p: w / n, push: p / n, raw: w / n };
     });
     let all = 0, noLoss = 0;
     for (let i = 0; i < n; i++) {
@@ -66,7 +72,9 @@
       if (win) all++;
       if (!lost) noLoss++;
     }
-    const joint = all / n, indep = each.reduce((a, e) => a * e.p, 1);
+    // the correlation between legs is measured in the simulated games; calibration only rescales each leg's chance
+    const rawJoint = all / n, rawIndep = each.reduce((a, e) => a * e.raw, 1), indep = each.reduce((a, e) => a * e.p, 1);
+    const joint = rawIndep > 0 ? Math.min(rawJoint * (indep / rawIndep), ...each.map((e) => e.p)) : rawJoint;
     return {
       n, legs: each, joint, hits: all, pushOnly: (noLoss - all) / n, indep,
       lift: indep > 0 ? joint / indep : null,

@@ -141,9 +141,33 @@ function report() {
     stats[k] = { n: a.length, mae: mae(a.map((r) => r.proj - r.act)), bias: a.length ? +mean(a.map((r) => r.proj - r.act)).toFixed(3) : null,
       line_n: withLine.length, buckets };
   }
-  const out = { generated: new Date().toISOString(), summary, calibration: cal, stats, days: days.reverse(), pending };
+  // prop calibration: one factor per stat, fitted by maximum likelihood on every graded lean (pushes left out):
+  // P'(over) = 1 / (1 + ((1-p)/p)^B). B < 1 means the sim leans too hard. Saved into model.json for the site.
+  const lg = (p) => Math.log(p / (1 - p)), sg = (x) => 1 / (1 + Math.exp(-x));
+  const propCal = {}, propCalInfo = {};
+  for (const k of STATS) {
+    const a = pl[k].filter((r) => r.line != null && r.act !== r.line && r.pover > 0.005 && r.pover < 0.995);
+    if (a.length < 1500) continue; // not enough graded games yet
+    let best = null;
+    for (let B = 0.4; B <= 1.2001; B += 0.01) {
+      let ll = 0;
+      for (const r of a) { const q = sg(B * lg(r.pover)); ll += r.over ? Math.log(q) : Math.log(1 - q); }
+      if (!best || ll > best.ll) best = { B: +B.toFixed(2), ll };
+    }
+    propCal[k] = best.B;
+    const side = (q, r) => (q >= 0.5 ? { q, h: r.over } : { q: 1 - q, h: 1 - r.over });
+    const strong = (f) => { const b = a.map((r) => side(f(r.pover), r)).filter((x) => x.q >= 0.65); return b.length ? { n: b.length, said: +mean(b.map((x) => x.q)).toFixed(4), hit: +mean(b.map((x) => x.h)).toFixed(4) } : null; };
+    propCalInfo[k] = { B: best.B, n: a.length, before: strong((p) => p), after: strong((p) => sg(best.B * lg(p))) };
+  }
+  const MODEL = path.join(ROOT, "site/data/model.json");
+  if (Object.keys(propCal).length && !process.env.TRACKER_OUT) {
+    model.league.prop_cal = propCal;
+    fs.writeFileSync(MODEL, JSON.stringify(model));
+  }
+  const out = { generated: new Date().toISOString(), summary, calibration: cal, stats, prop_cal: propCalInfo, days: days.reverse(), pending };
   fs.writeFileSync(process.env.TRACKER_OUT || path.join(ROOT, "site/data/tracker.json"), JSON.stringify(out));
   console.log(`tracker: graded ${summary.days} days, ${summary.games} games` + (pending ? `; pending ${pending.date}` : ""));
+  if (Object.keys(propCal).length) console.log("tracker: prop calibration", JSON.stringify(propCal));
 }
 
 const cmd = process.argv[2];

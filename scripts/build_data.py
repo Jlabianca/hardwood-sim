@@ -599,15 +599,26 @@ def main():
     tb["ortg"] = tb["team_score"] / tb["poss"] * 100
     tbc = tb[tb["yr"] == season]
     lg = {c: float(tbc[c].mean()) for c in ["pace", "o_efg", "o_tov", "o_orb", "o_ftr", "o_3par", "ortg"]}
-    lg_pts = float(tbc["team_score"].mean())
-    lg_poss = float((tbc["poss"] * 48 / tbc["gmins"]).mean())
+    # Scoring and pace targets for calibrate.js. Both per 48 minutes, because the simulator is tuned per 48 minutes
+    # (it adds its own overtimes); the raw average included overtime points and ran the sim ~1.3 points a game high.
+    # Recent games count more (half-life 30 days): league scoring drifts during a season (2026-27: 227.7 a game in
+    # October, 223.7 in December), and a flat season average lagged behind it.
+    if len(tbc):
+        age = (pd.to_datetime(tbc["game_date"]).max() - pd.to_datetime(tbc["game_date"])).dt.days
+        rw = np.power(0.5, age / 30.0)
+        lg_pts = float(np.average(tbc["team_score"] * 48 / tbc["gmins"], weights=rw))
+        lg_poss = float(np.average(tbc["poss"] * 48 / tbc["gmins"], weights=rw))
+        print(f"league targets per 48 (recent-weighted): {lg_pts:.2f} pts/team, {lg_poss:.2f} poss/team "
+              f"(flat season average {float((tbc['team_score'] * 48 / tbc['gmins']).mean()):.2f} pts, raw incl. OT {float(tbc['team_score'].mean()):.2f})")
+    else:
+        lg_pts, lg_poss = float("nan"), float("nan")
     if len(tbc) < 150:  # early season: blend in last season's league environment (fully current after ~75 games)
         tbp = tb[tb["yr"] == season - 1]
         wc = len(tbc) / 150
         for c in lg:
             lg[c] = wc * lg[c] + (1 - wc) * float(tbp[c].mean())
-        lg_pts = wc * lg_pts + (1 - wc) * float(tbp["team_score"].mean())
-        lg_poss = wc * lg_poss + (1 - wc) * float((tbp["poss"] * 48 / tbp["gmins"]).mean())
+        lg_pts = (wc * lg_pts if len(tbc) else 0) + (1 - wc) * float((tbp["team_score"] * 48 / tbp["gmins"]).mean())
+        lg_poss = (wc * lg_poss if len(tbc) else 0) + (1 - wc) * float((tbp["poss"] * 48 / tbp["gmins"]).mean())
 
     teams = {}
     tb = tb.sort_values("game_date")
